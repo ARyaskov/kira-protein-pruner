@@ -168,7 +168,7 @@ unsafe fn sum_and_low_count_neon(values: &[f32], threshold: f32) -> (f32, usize)
         let v = vld1q_f32(values.as_ptr().add(i));
         sum = vaddq_f32(sum, v);
         let mask = vcltq_f32(v, thr);
-        vst1q_u32(mask_buf.as_mut_ptr(), vreinterpretq_u32_f32(mask));
+        vst1q_u32(mask_buf.as_mut_ptr(), mask);
         for lane in 0..4 {
             if mask_buf[lane] != 0 {
                 low += 1;

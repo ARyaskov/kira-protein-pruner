@@ -7,6 +7,7 @@ pub mod ingest;
 pub mod interface;
 pub mod motif;
 pub mod orchestrator;
+pub mod per_residue;
 pub mod packing;
 pub mod recommendation;
 pub mod salvage;

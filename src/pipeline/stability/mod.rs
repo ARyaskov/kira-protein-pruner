@@ -120,7 +120,6 @@ pub(crate) fn compute_stability_stats(
         compactness_score *= 0.9;
     }
 
-    // Weighted blend with penalties for high loop fraction and fragmentation.
     let mut stability_score = (0.40_f32 * contact_density_score
         + 0.35_f32 * secondary_structure_balance_score
         + 0.25_f32 * compactness_score)

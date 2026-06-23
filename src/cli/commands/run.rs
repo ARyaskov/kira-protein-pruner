@@ -18,7 +18,13 @@ use crate::pipeline::structure_confidence::StructureConfidenceConfig;
 use crate::pipeline::structure_topology::StructureTopologyConfig;
 
 pub fn cmd_run(args: RunArgs) -> Result<()> {
-    let inputs = vec![args.input];
+    let file_cfg = if let Some(path) = args.config.as_ref() {
+        crate::cli::PrunerConfig::load(path)?
+    } else {
+        crate::cli::PrunerConfig::default()
+    };
+
+    let inputs = vec![args.input.clone()];
     let backend = match args.backend {
         BackendArg::Scalar => Backend::Scalar,
         BackendArg::Simd => Backend::Simd,
@@ -35,21 +41,32 @@ pub fn cmd_run(args: RunArgs) -> Result<()> {
         None => args.salvage_max_loop_fraction,
     };
     let geom_cfg = if args.geom_enable {
-        Some(GeometryConfig {
-            enable_steric_clashes: args.geom_steric,
-            enable_backbone_geometry: args.geom_backbone,
-            enable_packing_density: args.geom_packing,
-            enable_unsatisfied_polar: args.geom_unsat_polar,
-            enable_approx_hbonds: args.geom_hbonds,
-            vdw_scale: args.geom_vdw_scale,
-            max_clashes: args.geom_max_clashes,
-            max_severe_clashes: args.geom_max_severe_clashes,
-            backbone_outlier_fraction_max: args.geom_backbone_outlier_max,
-            packing_void_fraction_max: args.geom_void_fraction_max,
-            unsatisfied_polar_max: args.geom_unsat_polar_max,
-            min_hbonds: args.geom_min_hbonds,
-            ..GeometryConfig::default()
-        })
+        let mut cfg = file_cfg.geometry.clone();
+        cfg.enable_steric_clashes = args.geom_steric;
+        cfg.enable_backbone_geometry = args.geom_backbone;
+        cfg.enable_packing_density = args.geom_packing;
+        cfg.enable_unsatisfied_polar = args.geom_unsat_polar;
+        cfg.enable_approx_hbonds = args.geom_hbonds;
+        cfg.vdw_scale = args.geom_vdw_scale;
+        cfg.max_clashes = args.geom_max_clashes;
+        cfg.max_severe_clashes = args.geom_max_severe_clashes;
+        cfg.backbone_outlier_fraction_max = args.geom_backbone_outlier_max;
+        cfg.packing_void_fraction_max = args.geom_void_fraction_max;
+        cfg.unsatisfied_polar_max = args.geom_unsat_polar_max;
+        cfg.min_hbonds = args.geom_min_hbonds;
+        if args.fragility_enable {
+            cfg.topo_fragility.enable = true;
+            cfg.topo_fragility.replicas = args.fragility_replicas;
+            cfg.topo_fragility.seed = args.fragility_seed;
+            cfg.topo_fragility.max_mean_jaccard = args.fragility_max_jaccard;
+            cfg.topo_fragility.sigmas = args
+                .fragility_sigmas
+                .split(',')
+                .filter_map(|s| s.trim().parse::<f32>().ok())
+                .filter(|v| *v > 0.0)
+                .collect();
+        }
+        Some(cfg)
     } else {
         None
     };
@@ -90,6 +107,7 @@ pub fn cmd_run(args: RunArgs) -> Result<()> {
             pae_high_fraction_max: args.pae_high_fraction_max,
             enable_correlation_gate: args.confidence_geometry_corr,
             corr_min: args.confidence_corr_min,
+            pae_domains: Default::default(),
         })
     } else {
         None
@@ -247,6 +265,7 @@ pub fn cmd_run(args: RunArgs) -> Result<()> {
                 std::env::set_var("KIRA_PROTEIN_PRUNER_STATS", val);
             }
         }
+        emit_per_residue_if_requested(&args, &batch, &inputs)?;
         let interface_mode = matches!(args.design_mode, Some(DesignMode::Binder));
         let short = build_short_report(&report, &batch, interface_mode);
         let stdout = io::stdout();
@@ -257,7 +276,8 @@ pub fn cmd_run(args: RunArgs) -> Result<()> {
     }
 
     let pipeline = Pipeline::new(stages);
-    let (_batch, report) = pipeline.run(&inputs)?;
+    let (batch, report) = pipeline.run(&inputs)?;
+    emit_per_residue_if_requested(&args, &batch, &inputs)?;
 
     match args.report {
         Some(path) => {
@@ -272,5 +292,31 @@ pub fn cmd_run(args: RunArgs) -> Result<()> {
         }
     }
 
+    Ok(())
+}
+
+/// Emit a per-residue TSV (one row per residue of every protein in the batch)
+/// when `--per-residue-tsv` was passed. The protein_id is the input file stem.
+fn emit_per_residue_if_requested(
+    args: &RunArgs,
+    batch: &crate::core::Batch,
+    inputs: &[std::path::PathBuf],
+) -> Result<()> {
+    let Some(tsv_path) = args.per_residue_tsv.as_ref() else {
+        return Ok(());
+    };
+    use crate::pipeline::per_residue;
+    let mut all_rows = Vec::new();
+    for (idx, protein) in batch.proteins.iter().enumerate() {
+        let pid = inputs
+            .get(idx)
+            .and_then(|p| p.file_stem())
+            .and_then(|s| s.to_str())
+            .unwrap_or("protein")
+            .to_string();
+        let rows = per_residue::compute(&pid, protein);
+        all_rows.extend(rows);
+    }
+    per_residue::write_tsv(tsv_path, &all_rows, true)?;
     Ok(())
 }

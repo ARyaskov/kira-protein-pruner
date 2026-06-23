@@ -1,4 +1,5 @@
 use anyhow::{Result, anyhow};
+use rayon::prelude::*;
 use serde::Serialize;
 use std::path::PathBuf;
 
@@ -64,19 +65,33 @@ impl Stage for Stage3Interface {
         }
 
         for idx in 0..batch.proteins.len() {
-            let protein = &batch.proteins[idx];
-            let mask = &batch.bad_masks[idx];
-            let graph = batch
-                .contact_graph_chain
-                .get(idx)
-                .and_then(|g| g.as_deref());
-            let stats = compute_interface_stats_with_graph(
-                protein,
-                mask,
-                graph,
-                self.interface_cfg.as_ref(),
-            )?;
-            report.entries[idx].stage3_0 = Some(stats);
+            let protein = batch.proteins[idx].clone();
+            let mask = batch.bad_masks[idx].clone();
+            let _ = batch.ensure_contact_graph_chain(idx, &protein, &mask, CONTACT_CUTOFF);
+        }
+
+        let cfg = self.interface_cfg.as_ref();
+        let graphs: Vec<&Vec<Vec<usize>>> = batch
+            .contact_graph_chain
+            .iter()
+            .map(|g| g.as_ref().expect("populated above"))
+            .collect();
+        let results: Vec<Result<Stage3InterfaceStats>> = batch
+            .proteins
+            .par_iter()
+            .zip(batch.bad_masks.par_iter())
+            .zip(graphs.par_iter())
+            .map(|((protein, mask), graph)| {
+                compute_interface_stats_with_graph(
+                    protein,
+                    mask,
+                    Some(graph.as_slice()),
+                    cfg,
+                )
+            })
+            .collect();
+        for (idx, stats) in results.into_iter().enumerate() {
+            report.entries[idx].stage3_0 = Some(stats?);
         }
 
         Ok(())
@@ -115,7 +130,6 @@ pub(crate) fn compute_interface_stats_with_graph(
 
     let emit_stats = std::env::var("KIRA_PROTEIN_PRUNER_STATS").is_ok();
 
-    // Surface proxy: low contact count or sparse nearest neighbors.
     let mut graph_storage: Option<Vec<Vec<usize>>> = None;
     let contact_graph = if let Some(graph) = graph {
         graph
@@ -161,7 +175,6 @@ pub(crate) fn compute_interface_stats_with_graph(
     let surface_residue_count = surface_indices.len();
     let surface_fraction = surface_residue_count as f32 / valid_count as f32;
 
-    // Patch clustering uses a slightly larger cutoff to merge nearby surface residues.
     let patch_start = std::time::Instant::now();
     let patch_grid = SpatialGrid::new_surface(protein, &surface_indices, PATCH_CONTACT_CUTOFF);
     if emit_stats {
@@ -228,13 +241,13 @@ fn centroid_coords(protein: &crate::core::Protein, nodes: &[usize]) -> [f32; 3] 
 
 struct SpatialGrid {
     cell_size: f32,
-    cells: std::collections::HashMap<(i32, i32, i32), Vec<usize>>,
+    cells: rustc_hash::FxHashMap<(i32, i32, i32), Vec<usize>>,
 }
 
 impl SpatialGrid {
     fn new(protein: &crate::core::Protein, mask: &[u8], cell_size: f32) -> Self {
-        let mut cells: std::collections::HashMap<(i32, i32, i32), Vec<usize>> =
-            std::collections::HashMap::new();
+        let mut cells: rustc_hash::FxHashMap<(i32, i32, i32), Vec<usize>> =
+            rustc_hash::FxHashMap::default();
         for i in 0..protein.n_res {
             if mask[i] != 0 {
                 continue;
@@ -246,8 +259,8 @@ impl SpatialGrid {
     }
 
     fn new_surface(protein: &crate::core::Protein, surface: &[usize], cell_size: f32) -> Self {
-        let mut cells: std::collections::HashMap<(i32, i32, i32), Vec<usize>> =
-            std::collections::HashMap::new();
+        let mut cells: rustc_hash::FxHashMap<(i32, i32, i32), Vec<usize>> =
+            rustc_hash::FxHashMap::default();
         for &i in surface {
             let key = cell_key(protein.ca_x[i], protein.ca_y[i], protein.ca_z[i], cell_size);
             cells.entry(key).or_default().push(i);

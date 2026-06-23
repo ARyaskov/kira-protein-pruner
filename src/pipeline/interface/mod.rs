@@ -1,10 +1,12 @@
 pub mod buried_polar_interface;
+pub mod context;
 pub mod interface_area;
 pub mod interface_contact_density;
 pub mod interface_energy_surrogate;
 pub mod shape_complementarity;
 pub mod surface_analysis;
 
+pub use context::{InterfaceContext, InterfacePair};
 pub use surface_analysis::*;
 
 #[cfg(test)]
@@ -77,8 +79,10 @@ pub fn run_interface_stage(
     let mut passes = true;
     let mut reject_reasons = Vec::new();
 
+    let ctx = InterfaceContext::build(protein, mask, cfg.contact_cutoff);
+
     let area = if cfg.enable_area {
-        let area = interface_area::compute_interface_area(protein, mask, cfg);
+        let area = interface_area::compute_interface_area_from_ctx(&ctx, cfg);
         if let Some(reason) = &area.reject_reason {
             passes = false;
             reject_reasons.push(reason.clone());
@@ -90,9 +94,8 @@ pub fn run_interface_stage(
     };
 
     let contact_density = if cfg.enable_contact_density {
-        let contact = interface_contact_density::compute_interface_contact_density(
-            protein,
-            mask,
+        let contact = interface_contact_density::compute_interface_contact_density_from_ctx(
+            &ctx,
             cfg,
             area.as_ref(),
         );
@@ -107,7 +110,8 @@ pub fn run_interface_stage(
     };
 
     let buried = if cfg.enable_buried_polar {
-        let buried = buried_polar_interface::compute_buried_polar_interface(protein, mask, cfg);
+        let buried =
+            buried_polar_interface::compute_buried_polar_interface_from_ctx(protein, mask, cfg, &ctx);
         if let Some(reason) = &buried.reject_reason {
             passes = false;
             reject_reasons.push(reason.clone());
@@ -119,7 +123,7 @@ pub fn run_interface_stage(
     };
 
     let shape = if cfg.enable_shape {
-        let shape = shape_complementarity::compute_shape_complementarity(protein, mask, cfg);
+        let shape = shape_complementarity::compute_shape_complementarity_from_ctx(&ctx, cfg);
         if let Some(reason) = &shape.reject_reason {
             passes = false;
             reject_reasons.push(reason.clone());

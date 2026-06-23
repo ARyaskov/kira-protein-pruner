@@ -13,12 +13,23 @@ pub struct ContactMapReport {
     pub reject_reason: Option<String>,
 }
 
+/// Legacy entry point — builds the contact graph itself.
 pub fn compute_contact_map_sanity(
     protein: &Protein,
     mask: &[u8],
     cfg: &StructureTopologyConfig,
 ) -> ContactMapReport {
     let graph = crate::core::contact_graph::build_contact_graph(protein, mask, cfg.contact_cutoff);
+    compute_contact_map_sanity_with_graph(protein, mask, &graph, cfg)
+}
+
+/// Preferred entry point: takes a pre-built CA-CA graph from the batch cache.
+pub fn compute_contact_map_sanity_with_graph(
+    protein: &Protein,
+    mask: &[u8],
+    graph: &[Vec<usize>],
+    cfg: &StructureTopologyConfig,
+) -> ContactMapReport {
     let mut total_contacts = 0usize;
     let mut long_range_contacts = 0usize;
     for i in 0..graph.len() {

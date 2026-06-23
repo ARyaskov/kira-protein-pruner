@@ -1,4 +1,5 @@
 use anyhow::{Result, anyhow};
+use rayon::prelude::*;
 use serde::Serialize;
 use std::path::PathBuf;
 
@@ -48,11 +49,14 @@ impl Stage for Stage3Symmetry {
             return Err(anyhow!("missing bad-region masks"));
         }
 
-        for idx in 0..batch.proteins.len() {
-            let protein = &batch.proteins[idx];
-            let mask = &batch.bad_masks[idx];
-            let stats = compute_symmetry_stats(protein, mask)?;
-            report.entries[idx].stage3_2 = Some(stats);
+        let results: Vec<Result<Stage3SymmetryStats>> = batch
+            .proteins
+            .par_iter()
+            .zip(batch.bad_masks.par_iter())
+            .map(|(protein, mask)| compute_symmetry_stats(protein, mask))
+            .collect();
+        for (idx, stats) in results.into_iter().enumerate() {
+            report.entries[idx].stage3_2 = Some(stats?);
         }
 
         Ok(())
@@ -77,7 +81,6 @@ pub(crate) fn compute_symmetry_stats(
             continue;
         }
         let max_len = MAX_REPEAT_LEN.min(len / 2);
-        // Sliding-window RMSD over CA fragments for repeat detection.
         for win in MIN_REPEAT_LEN..=max_len {
             let mut found = false;
             let mut i = start;

@@ -1,4 +1,3 @@
-#![allow(unsafe_op_in_unsafe_fn)]
 
 use serde::Serialize;
 
@@ -20,13 +19,14 @@ pub struct ShapeComplementarityReport {
     pub reject_reason: Option<String>,
 }
 
-pub fn compute_shape_complementarity(
-    protein: &Protein,
-    mask: &[u8],
+/// Preferred entry point: shape complementarity from a pre-built
+/// `InterfaceContext`. Uses the context's `min_cross_chain_dist2` directly
+/// instead of redundantly re-scanning cross-chain pairs.
+pub fn compute_shape_complementarity_from_ctx(
+    ctx: &crate::pipeline::interface::InterfaceContext,
     cfg: &InterfaceConfig,
 ) -> ShapeComplementarityReport {
-    let (interface_res, interface_residue_count) =
-        interface_residues(protein, mask, cfg.contact_cutoff);
+    let interface_residue_count = ctx.n_interface_residues();
     if interface_residue_count == 0 {
         return ShapeComplementarityReport {
             shape_score: 0.0,
@@ -41,28 +41,25 @@ pub fn compute_shape_complementarity(
     let mut good = 0usize;
     let mut overlap = 0usize;
     let mut gap = 0usize;
-    for i in 0..protein.n_res {
-        if !interface_res[i] {
+    let overlap2 = OVERLAP_DIST * OVERLAP_DIST;
+    let gap2 = GAP_DIST * GAP_DIST;
+    let good_min2 = GOOD_MIN_DIST * GOOD_MIN_DIST;
+    let good_max2 = GOOD_MAX_DIST * GOOD_MAX_DIST;
+    for (i, &is_iface) in ctx.interface_mask.iter().enumerate() {
+        if !is_iface {
             continue;
         }
-        if mask.get(i).copied().unwrap_or(1) != 0 {
-            continue;
-        }
-        let min_dist = min_cross_chain_dist(protein, mask, i, &interface_res);
-        if min_dist <= OVERLAP_DIST {
-            overlap += 1;
-        } else if min_dist >= GAP_DIST || min_dist.is_infinite() {
+        let d2 = ctx.min_cross_chain_dist2[i];
+        if !d2.is_finite() || d2 >= gap2 {
             gap += 1;
-        } else if min_dist >= GOOD_MIN_DIST && min_dist <= GOOD_MAX_DIST {
+        } else if d2 <= overlap2 {
+            overlap += 1;
+        } else if d2 >= good_min2 && d2 <= good_max2 {
             good += 1;
         }
     }
 
-    let mut score = if interface_residue_count > 0 {
-        (good as f32 - 0.5 * overlap as f32) / interface_residue_count as f32
-    } else {
-        0.0
-    };
+    let mut score = (good as f32 - 0.5 * overlap as f32) / interface_residue_count as f32;
     if score.is_nan() {
         score = 0.0;
     }
@@ -85,19 +82,30 @@ pub fn compute_shape_complementarity(
     }
 }
 
+/// Legacy entry point — builds the context itself.
+pub fn compute_shape_complementarity(
+    protein: &Protein,
+    mask: &[u8],
+    cfg: &InterfaceConfig,
+) -> ShapeComplementarityReport {
+    let ctx = crate::pipeline::interface::InterfaceContext::build(protein, mask, cfg.contact_cutoff);
+    compute_shape_complementarity_from_ctx(&ctx, cfg)
+}
+
+#[allow(dead_code)]
 fn interface_residues(protein: &Protein, mask: &[u8], cutoff: f32) -> (Vec<bool>, usize) {
     let cutoff2 = cutoff * cutoff;
     let mut interface = vec![false; protein.n_res];
     let mut proc_fn: fn(&Protein, &[u8], usize, f32, &mut [bool]) = interface_for_i_scalar;
     #[cfg(target_arch = "x86_64")]
     {
-        if std::arch::is_x86_feature_detected!("avx2") {
+        if crate::core::simd::cpu_features::has_avx2() {
             proc_fn = interface_for_i_avx2;
         }
     }
     #[cfg(target_arch = "aarch64")]
     {
-        if std::arch::is_aarch64_feature_detected!("neon") {
+        if crate::core::simd::cpu_features::has_neon() {
             proc_fn = interface_for_i_neon;
         }
     }
@@ -112,23 +120,25 @@ fn interface_residues(protein: &Protein, mask: &[u8], cutoff: f32) -> (Vec<bool>
     (interface, count)
 }
 
+#[allow(dead_code)]
 fn min_cross_chain_dist(protein: &Protein, mask: &[u8], idx: usize, interface: &[bool]) -> f32 {
     let mut min_fn: fn(&Protein, &[u8], usize, &[bool]) -> f32 = min_cross_chain_dist_scalar;
     #[cfg(target_arch = "x86_64")]
     {
-        if std::arch::is_x86_feature_detected!("avx2") {
+        if crate::core::simd::cpu_features::has_avx2() {
             min_fn = min_cross_chain_dist_avx2;
         }
     }
     #[cfg(target_arch = "aarch64")]
     {
-        if std::arch::is_aarch64_feature_detected!("neon") {
+        if crate::core::simd::cpu_features::has_neon() {
             min_fn = min_cross_chain_dist_neon;
         }
     }
     min_fn(protein, mask, idx, interface).sqrt()
 }
 
+#[allow(dead_code)]
 fn interface_for_i_scalar(
     protein: &Protein,
     mask: &[u8],
@@ -172,6 +182,7 @@ fn interface_for_i_avx2(
 
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
+#[allow(unsafe_op_in_unsafe_fn, dead_code)]
 unsafe fn interface_for_i_avx2_impl(
     protein: &Protein,
     mask: &[u8],
@@ -255,6 +266,7 @@ fn interface_for_i_neon(
 
 #[cfg(target_arch = "aarch64")]
 #[target_feature(enable = "neon")]
+#[allow(unsafe_op_in_unsafe_fn, dead_code)]
 unsafe fn interface_for_i_neon_impl(
     protein: &Protein,
     mask: &[u8],
@@ -325,6 +337,7 @@ unsafe fn interface_for_i_neon_impl(
     }
 }
 
+#[allow(dead_code)]
 fn min_cross_chain_dist_scalar(
     protein: &Protein,
     mask: &[u8],
@@ -372,6 +385,7 @@ fn min_cross_chain_dist_avx2(
 
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
+#[allow(unsafe_op_in_unsafe_fn, dead_code)]
 unsafe fn min_cross_chain_dist_avx2_impl(
     protein: &Protein,
     mask: &[u8],
@@ -457,6 +471,7 @@ fn min_cross_chain_dist_neon(
 
 #[cfg(target_arch = "aarch64")]
 #[target_feature(enable = "neon")]
+#[allow(unsafe_op_in_unsafe_fn, dead_code)]
 unsafe fn min_cross_chain_dist_neon_impl(
     protein: &Protein,
     mask: &[u8],

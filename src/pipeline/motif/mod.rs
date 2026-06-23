@@ -1,4 +1,5 @@
 use anyhow::{Result, anyhow};
+use rayon::prelude::*;
 use serde::Serialize;
 use std::path::PathBuf;
 
@@ -58,12 +59,16 @@ impl Stage for Stage3Motif {
             return Err(anyhow!("missing bad-region masks"));
         }
 
-        for idx in 0..batch.proteins.len() {
-            let protein = &batch.proteins[idx];
-            let mask = &batch.bad_masks[idx];
-            let stats =
-                compute_motif_stats(protein, mask, self.min_helix_len, self.min_strand_len)?;
-            report.entries[idx].stage3_3 = Some(stats);
+        let min_helix = self.min_helix_len;
+        let min_strand = self.min_strand_len;
+        let results: Vec<Result<Stage3MotifStats>> = batch
+            .proteins
+            .par_iter()
+            .zip(batch.bad_masks.par_iter())
+            .map(|(protein, mask)| compute_motif_stats(protein, mask, min_helix, min_strand))
+            .collect();
+        for (idx, stats) in results.into_iter().enumerate() {
+            report.entries[idx].stage3_3 = Some(stats?);
         }
 
         Ok(())
@@ -97,7 +102,6 @@ pub(crate) fn compute_motif_stats(
 
     let mut flags = Vec::new();
 
-    // Motif flags are independent heuristics that accumulate into a contamination score.
     if loops
         .iter()
         .any(|seg| is_gly_rich_loop(protein, seg.start_res, seg.end_res))

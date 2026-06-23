@@ -1,6 +1,5 @@
-#![allow(unsafe_op_in_unsafe_fn)]
-
 use anyhow::{Result, anyhow};
+use rayon::prelude::*;
 use serde::Serialize;
 use std::path::PathBuf;
 
@@ -46,11 +45,14 @@ impl Stage for Stage3Packing {
             return Err(anyhow!("missing bad-region masks"));
         }
 
-        for idx in 0..batch.proteins.len() {
-            let protein = &batch.proteins[idx];
-            let mask = &batch.bad_masks[idx];
-            let stats = compute_packing_stats(protein, mask)?;
-            report.entries[idx].stage3_1 = Some(stats);
+        let results: Vec<Result<Stage3PackingStats>> = batch
+            .proteins
+            .par_iter()
+            .zip(batch.bad_masks.par_iter())
+            .map(|(protein, mask)| compute_packing_stats(protein, mask))
+            .collect();
+        for (idx, stats) in results.into_iter().enumerate() {
+            report.entries[idx].stage3_1 = Some(stats?);
         }
 
         Ok(())
@@ -82,7 +84,6 @@ pub(crate) fn compute_packing_stats(
     let mut cavity_count = 0usize;
 
     let mut last_chain = None;
-    // Local density in a fixed-radius sphere approximates packing quality.
     for i in 0..n {
         if mask[i] != 0 {
             continue;

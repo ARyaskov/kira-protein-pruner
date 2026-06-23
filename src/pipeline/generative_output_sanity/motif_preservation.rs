@@ -73,31 +73,97 @@ pub fn compute_motif_preservation(
     }
 }
 
+/// Parse either a one-letter (`A`, `G`, `K`, …) or three-letter (`ALA`, `GLY`,
+/// `LYS`, …) amino-acid code into the canonical 0..=19 index used by
+/// `Protein::aa`. Returns `None` for unknown codes or empty input.
+///
+/// Case-insensitive. Whitespace is stripped.
+///
+/// Previously this function looked at only the first character of the input,
+/// silently turning `"GLU"` into `'G'` (Gly, index 5) instead of `'E'` (Glu,
+/// index 3) — a critical bug that broke every user who fed in 3-letter codes
+/// via constraints JSON.
 fn aa_one_letter(code: &str) -> Option<u8> {
-    match code.chars().next()? {
-        'A' => Some(0),
-        'C' => Some(1),
-        'D' => Some(2),
-        'E' => Some(3),
-        'F' => Some(4),
-        'G' => Some(5),
-        'H' => Some(6),
-        'I' => Some(7),
-        'K' => Some(8),
-        'L' => Some(9),
-        'M' => Some(10),
-        'N' => Some(11),
-        'P' => Some(12),
-        'Q' => Some(13),
-        'R' => Some(14),
-        'S' => Some(15),
-        'T' => Some(16),
-        'V' => Some(17),
-        'W' => Some(18),
-        'Y' => Some(19),
+    let trimmed = code.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if trimmed.len() >= 3 {
+        let upper3: [u8; 3] = {
+            let bytes = trimmed.as_bytes();
+            [
+                bytes[0].to_ascii_uppercase(),
+                bytes[1].to_ascii_uppercase(),
+                bytes[2].to_ascii_uppercase(),
+            ]
+        };
+        if let Some(idx) = three_letter_to_index(&upper3) {
+            return Some(idx);
+        }
+    }
+    if trimmed.len() == 1 {
+        return one_letter_to_index(trimmed.as_bytes()[0].to_ascii_uppercase());
+    }
+    None
+}
+
+#[inline]
+fn one_letter_to_index(c: u8) -> Option<u8> {
+    match c {
+        b'A' => Some(0),
+        b'C' => Some(1),
+        b'D' => Some(2),
+        b'E' => Some(3),
+        b'F' => Some(4),
+        b'G' => Some(5),
+        b'H' => Some(6),
+        b'I' => Some(7),
+        b'K' => Some(8),
+        b'L' => Some(9),
+        b'M' => Some(10),
+        b'N' => Some(11),
+        b'P' => Some(12),
+        b'Q' => Some(13),
+        b'R' => Some(14),
+        b'S' => Some(15),
+        b'T' => Some(16),
+        b'V' => Some(17),
+        b'W' => Some(18),
+        b'Y' => Some(19),
         _ => None,
     }
 }
+
+#[inline]
+fn three_letter_to_index(c: &[u8; 3]) -> Option<u8> {
+    match c {
+        b"ALA" => Some(0),
+        b"CYS" => Some(1),
+        b"ASP" => Some(2),
+        b"GLU" => Some(3),
+        b"PHE" => Some(4),
+        b"GLY" => Some(5),
+        b"HIS" => Some(6),
+        b"ILE" => Some(7),
+        b"LYS" => Some(8),
+        b"LEU" => Some(9),
+        b"MET" => Some(10),
+        b"ASN" => Some(11),
+        b"PRO" => Some(12),
+        b"GLN" => Some(13),
+        b"ARG" => Some(14),
+        b"SER" => Some(15),
+        b"THR" => Some(16),
+        b"VAL" => Some(17),
+        b"TRP" => Some(18),
+        b"TYR" => Some(19),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+#[path = "motif_preservation_tests.rs"]
+mod tests;
 
 fn count_distance_breaks(protein: &Protein, distances: &[MotifDistance]) -> usize {
     let mut broken = 0usize;

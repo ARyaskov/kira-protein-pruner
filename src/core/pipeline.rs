@@ -10,13 +10,54 @@ pub struct Batch {
     pub proteins: Vec<Protein>,
     pub stage1_cache: Vec<crate::core::Stage1Cache>,
     pub bad_masks: Vec<Vec<u8>>,
+    /// Per-protein cached CA-CA contact graph (intra-chain only).
+    /// Populated lazily via `Batch::ensure_contact_graph_chain`.
+    /// `contact_graph_chain_cutoff[i]` stores the cutoff used to build
+    /// `contact_graph_chain[i]`; if a consumer requests a different cutoff
+    /// we rebuild rather than returning a stale graph.
     pub contact_graph_chain: Vec<Option<Vec<Vec<usize>>>>,
+    pub contact_graph_chain_cutoff: Vec<f32>,
     pub secondary_labels: Vec<Option<Vec<u8>>>,
 }
 
 impl Batch {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Return the cached intra-chain CA-CA contact graph for protein `idx`,
+    /// building it on demand if absent or if the cached cutoff differs from
+    /// `cutoff`. The graph is then stored in `contact_graph_chain[idx]` for
+    /// later stages to reuse.
+    ///
+    /// This eliminates a previous O(N²) regression where six downstream
+    /// stages each rebuilt the same graph from scratch even though the
+    /// `Batch` already had a cache slot for it.
+    pub fn ensure_contact_graph_chain(
+        &mut self,
+        idx: usize,
+        protein: &Protein,
+        mask: &[u8],
+        cutoff: f32,
+    ) -> &Vec<Vec<usize>> {
+        let n = self.proteins.len();
+        if self.contact_graph_chain.len() != n {
+            self.contact_graph_chain = vec![None; n];
+        }
+        if self.contact_graph_chain_cutoff.len() != n {
+            self.contact_graph_chain_cutoff = vec![0.0; n];
+        }
+        let needs_rebuild = match &self.contact_graph_chain[idx] {
+            None => true,
+            Some(_) => (self.contact_graph_chain_cutoff[idx] - cutoff).abs() > 1e-3,
+        };
+        if needs_rebuild {
+            self.contact_graph_chain[idx] = Some(
+                crate::core::contact_graph::build_contact_graph(protein, mask, cutoff),
+            );
+            self.contact_graph_chain_cutoff[idx] = cutoff;
+        }
+        self.contact_graph_chain[idx].as_ref().expect("just populated")
     }
 }
 

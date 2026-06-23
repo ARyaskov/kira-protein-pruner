@@ -1,4 +1,3 @@
-#![allow(unsafe_op_in_unsafe_fn)]
 
 use serde::Serialize;
 
@@ -12,12 +11,19 @@ pub struct InterfaceAreaReport {
     pub reject_reason: Option<String>,
 }
 
-pub fn compute_interface_area(
-    protein: &Protein,
-    mask: &[u8],
+/// Compute interface area from a pre-built `InterfaceContext`. This is the
+/// preferred entry point: the context's pair list is reused across all four
+/// interface filters, so we avoid the previous 4× redundant O(N) scan.
+///
+/// The 20.0 Å² factor per CA-CA contact is a rough literature-derived proxy
+/// (Jones & Thornton 1996 sees ~8-12 Å² per heavy-atom contact; we apply
+/// a coarser CA-level factor here). This is a known limitation of backbone-
+/// only interface analysis — true Sc requires all-atom SASA.
+pub fn compute_interface_area_from_ctx(
+    ctx: &crate::pipeline::interface::InterfaceContext,
     cfg: &InterfaceConfig,
 ) -> InterfaceAreaReport {
-    let contacts = interface_contacts(protein, mask, cfg.contact_cutoff);
+    let contacts = ctx.n_cross_chain_pairs();
     let interface_area = contacts as f32 * 20.0;
     let mut passes = true;
     let mut reject_reason = None;
@@ -32,18 +38,31 @@ pub fn compute_interface_area(
     }
 }
 
+/// Legacy entry point retained for callers that haven't migrated yet. It now
+/// builds an `InterfaceContext` internally and delegates — no behaviour
+/// change, but every call still pays the build cost once.
+pub fn compute_interface_area(
+    protein: &Protein,
+    mask: &[u8],
+    cfg: &InterfaceConfig,
+) -> InterfaceAreaReport {
+    let ctx = crate::pipeline::interface::InterfaceContext::build(protein, mask, cfg.contact_cutoff);
+    compute_interface_area_from_ctx(&ctx, cfg)
+}
+
+#[allow(dead_code)]
 fn interface_contacts(protein: &Protein, mask: &[u8], cutoff: f32) -> usize {
     let cutoff2 = cutoff * cutoff;
     let mut count_fn: fn(&Protein, &[u8], usize, f32) -> usize = count_contacts_for_i_scalar;
     #[cfg(target_arch = "x86_64")]
     {
-        if std::arch::is_x86_feature_detected!("avx2") {
+        if crate::core::simd::cpu_features::has_avx2() {
             count_fn = count_contacts_for_i_avx2;
         }
     }
     #[cfg(target_arch = "aarch64")]
     {
-        if std::arch::is_aarch64_feature_detected!("neon") {
+        if crate::core::simd::cpu_features::has_neon() {
             count_fn = count_contacts_for_i_neon;
         }
     }
@@ -58,6 +77,7 @@ fn interface_contacts(protein: &Protein, mask: &[u8], cutoff: f32) -> usize {
     contacts
 }
 
+#[allow(dead_code)]
 fn count_contacts_for_i_scalar(protein: &Protein, mask: &[u8], i: usize, cutoff2: f32) -> usize {
     let n = protein.n_res;
     let chain_id = protein.chain_id[i];
@@ -90,6 +110,7 @@ fn count_contacts_for_i_avx2(protein: &Protein, mask: &[u8], i: usize, cutoff2: 
 
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
+#[allow(unsafe_op_in_unsafe_fn, dead_code)]
 unsafe fn count_contacts_for_i_avx2_impl(
     protein: &Protein,
     mask: &[u8],
@@ -164,6 +185,7 @@ fn count_contacts_for_i_neon(protein: &Protein, mask: &[u8], i: usize, cutoff2: 
 
 #[cfg(target_arch = "aarch64")]
 #[target_feature(enable = "neon")]
+#[allow(unsafe_op_in_unsafe_fn, dead_code)]
 unsafe fn count_contacts_for_i_neon_impl(
     protein: &Protein,
     mask: &[u8],

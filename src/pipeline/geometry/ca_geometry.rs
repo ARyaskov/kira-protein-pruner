@@ -213,7 +213,7 @@ fn scalar_distances(ca_x: &[f32], ca_y: &[f32], ca_z: &[f32]) -> Vec<f32> {
 fn simd_distances(ca_x: &[f32], ca_y: &[f32], ca_z: &[f32]) -> Option<Vec<f32>> {
     #[cfg(target_arch = "x86_64")]
     {
-        if std::arch::is_x86_feature_detected!("avx2") {
+        if crate::core::simd::cpu_features::has_avx2() {
             // SAFETY: guarded by runtime feature detection.
             let dists = unsafe { crate::core::simd::avx2::ca_distances(ca_x, ca_y, ca_z) };
             return Some(dists);
@@ -221,7 +221,7 @@ fn simd_distances(ca_x: &[f32], ca_y: &[f32], ca_z: &[f32]) -> Option<Vec<f32>> 
     }
     #[cfg(target_arch = "aarch64")]
     {
-        if std::arch::is_aarch64_feature_detected!("neon") {
+        if crate::core::simd::cpu_features::has_neon() {
             // SAFETY: guarded by runtime feature detection.
             let dists = unsafe { crate::core::simd::neon::ca_distances(ca_x, ca_y, ca_z) };
             return Some(dists);

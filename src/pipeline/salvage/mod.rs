@@ -321,7 +321,6 @@ fn collect_candidates(
                 continue;
             }
 
-            // Reuse contact graph when available to avoid recomputing pairwise distances.
             let (stage2, _reject_reason) = crate::pipeline::topology_basic::compute_topology_stats(
                 protein,
                 seg_mask.as_slice(),
@@ -332,7 +331,6 @@ fn collect_candidates(
                 contact_graph,
             )?;
 
-            // Reuse parent secondary-structure labels when provided.
             let (stage2_5, _reject_reason) = if let Some(labels) = labels {
                 crate::pipeline::secondary::compute_secondary_stats_from_labels(
                     protein,

@@ -84,7 +84,6 @@ pub(crate) fn build_recommendation(
         .and_then(|v| v.per_mode_verdicts.get(mode_name))
         .copied();
 
-    // Prefer the highest stability salvage candidate when available.
     let best_candidate = pick_best_candidate(candidates);
     if let Some(best) = best_candidate.as_ref() {
         let action = format!(

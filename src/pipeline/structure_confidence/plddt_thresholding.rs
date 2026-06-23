@@ -96,7 +96,7 @@ fn percentile(values: &mut Vec<f32>, q: f32) -> f32 {
 fn sum_and_low_count(values: &[f32], threshold: f32) -> (f32, usize) {
     #[cfg(target_arch = "x86_64")]
     {
-        if std::arch::is_x86_feature_detected!("avx2") {
+        if crate::core::simd::cpu_features::has_avx2() {
             unsafe {
                 return sum_and_low_count_avx2(values, threshold);
             }
@@ -104,7 +104,7 @@ fn sum_and_low_count(values: &[f32], threshold: f32) -> (f32, usize) {
     }
     #[cfg(target_arch = "aarch64")]
     {
-        if std::arch::is_aarch64_feature_detected!("neon") {
+        if crate::core::simd::cpu_features::has_neon() {
             unsafe {
                 return sum_and_low_count_neon(values, threshold);
             }

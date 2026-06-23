@@ -68,6 +68,8 @@ pub fn load_pdb<P: AsRef<Path>>(path: P) -> Result<(Protein, ParseStats)> {
     let mut residues: Vec<ResidueAccum> = Vec::new();
     let mut index: HashMap<ResidueKey, usize> = HashMap::new();
 
+    let mut chain_label_to_id: HashMap<u8, u8> = HashMap::new();
+
     for line in reader.lines() {
         let line = line?;
         if !line.starts_with("ATOM  ") {
@@ -82,7 +84,18 @@ pub fn load_pdb<P: AsRef<Path>>(path: P) -> Result<(Protein, ParseStats)> {
 
         let res_name = slice_trim(&line, 17, 20);
         let res_name = res_name.trim().to_ascii_uppercase();
-        let chain_id = line.as_bytes().get(21).copied().unwrap_or(b' ');
+        let raw_chain = line.as_bytes().get(21).copied().unwrap_or(b' ');
+        let chain_id = if let Some(&id) = chain_label_to_id.get(&raw_chain) {
+            id
+        } else {
+            let count = chain_label_to_id.len();
+            if count >= 256 {
+                anyhow::bail!("PDB has more than 256 distinct chains; raise Protein::chain_id width to u16");
+            }
+            let id = count as u8;
+            chain_label_to_id.insert(raw_chain, id);
+            id
+        };
         let ins_code = line.as_bytes().get(26).copied().unwrap_or(b' ');
         let res_seq = slice_trim(&line, 22, 26).parse::<i32>().ok();
         let (x, y, z) = match (
@@ -203,6 +216,7 @@ pub fn load_pdb<P: AsRef<Path>>(path: P) -> Result<(Protein, ParseStats)> {
     stats.residues_kept = protein.n_res;
 
     normalize_by_ca(&mut protein);
+    protein.populate_cb();
 
     Ok((protein, stats))
 }

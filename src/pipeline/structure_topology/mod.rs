@@ -75,9 +75,12 @@ pub struct StructureTopologyReport {
     pub reject_reasons: Vec<String>,
 }
 
-pub fn run_structure_topology_stage(
+/// Preferred entry point: takes a pre-built CA-CA contact graph so the
+/// contact_map and fold_integrity sub-filters do not each rebuild it.
+pub fn run_structure_topology_stage_with_graph(
     protein: &Protein,
     mask: &[u8],
+    graph: &[Vec<usize>],
     cfg: &StructureTopologyConfig,
 ) -> StructureTopologyReport {
     let mut report = StructureTopologyReport::default();
@@ -110,7 +113,7 @@ pub fn run_structure_topology_stage(
         report.radius_of_gyration = Some(rg);
     }
     if cfg.enable_contact_map {
-        let cm = contact_map_sanity::compute_contact_map_sanity(protein, mask, cfg);
+        let cm = contact_map_sanity::compute_contact_map_sanity_with_graph(protein, mask, graph, cfg);
         if let Some(reason) = &cm.reject_reason {
             passes = false;
             reject_reasons.push(reason.clone());
@@ -118,7 +121,7 @@ pub fn run_structure_topology_stage(
         report.contact_map = Some(cm);
     }
     if cfg.enable_fold_integrity {
-        let fold = fold_integrity_graph::compute_fold_integrity(protein, mask, cfg);
+        let fold = fold_integrity_graph::compute_fold_integrity_with_graph(protein, mask, graph, cfg);
         if let Some(reason) = &fold.reject_reason {
             passes = false;
             reject_reasons.push(reason.clone());
@@ -129,6 +132,17 @@ pub fn run_structure_topology_stage(
     report.passes_thresholds = passes;
     report.reject_reasons = reject_reasons;
     report
+}
+
+/// Legacy entry point — builds the contact graph itself.
+pub fn run_structure_topology_stage(
+    protein: &Protein,
+    mask: &[u8],
+    cfg: &StructureTopologyConfig,
+) -> StructureTopologyReport {
+    let graph =
+        crate::core::contact_graph::build_contact_graph(protein, mask, cfg.contact_cutoff);
+    run_structure_topology_stage_with_graph(protein, mask, &graph, cfg)
 }
 
 #[cfg(test)]

@@ -1,4 +1,8 @@
-#![allow(unsafe_op_in_unsafe_fn)]
+//! Edition-2024 note: SIMD intrinsic functions in this file opt out of the
+//! `unsafe_op_in_unsafe_fn` lint locally via `#[allow(...)]`. Wrapping each
+//! of the ~50 individual intrinsic calls in `unsafe {}` would obscure the
+//! safety contract, which is the same for the whole body (caller has already
+//! verified the relevant CPU feature via the cached `cpu_features` module).
 
 use anyhow::{Result, anyhow};
 use serde::Serialize;
@@ -89,7 +93,6 @@ impl Stage for Stage2Topology {
                     entry.reject_reason = Some(reason);
                 }
                 if self.hard_reject {
-                    // Pipeline has no stop control yet; flag only.
                 }
             }
         }
@@ -213,13 +216,13 @@ pub(crate) fn compute_topology_stats(
             count_contacts_for_a_scalar;
         #[cfg(target_arch = "x86_64")]
         {
-            if std::arch::is_x86_feature_detected!("avx2") {
+            if crate::core::simd::cpu_features::has_avx2() {
                 count_fn = count_contacts_for_a_avx2;
             }
         }
         #[cfg(target_arch = "aarch64")]
         {
-            if std::arch::is_aarch64_feature_detected!("neon") {
+            if crate::core::simd::cpu_features::has_neon() {
                 count_fn = count_contacts_for_a_neon;
             }
         }
@@ -323,6 +326,7 @@ fn count_contacts_for_a_avx2(
 
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
+#[allow(unsafe_op_in_unsafe_fn)]
 unsafe fn count_contacts_for_a_avx2_impl(
     protein: &crate::core::Protein,
     indices: &[usize],
@@ -397,6 +401,7 @@ fn count_contacts_for_a_neon(
 
 #[cfg(target_arch = "aarch64")]
 #[target_feature(enable = "neon")]
+#[allow(unsafe_op_in_unsafe_fn)]
 unsafe fn count_contacts_for_a_neon_impl(
     protein: &crate::core::Protein,
     indices: &[usize],

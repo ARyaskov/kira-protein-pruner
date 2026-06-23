@@ -1,4 +1,3 @@
-#![allow(unsafe_op_in_unsafe_fn)]
 
 use serde::Serialize;
 
@@ -13,13 +12,14 @@ pub struct InterfaceContactDensityReport {
     pub reject_reason: Option<String>,
 }
 
-pub fn compute_interface_contact_density(
-    protein: &Protein,
-    mask: &[u8],
+/// Preferred entry point: uses the pre-built `InterfaceContext` so the
+/// O(N) cross-chain scan happens exactly once per interface stage.
+pub fn compute_interface_contact_density_from_ctx(
+    ctx: &crate::pipeline::interface::InterfaceContext,
     cfg: &InterfaceConfig,
     area: Option<&InterfaceAreaReport>,
 ) -> InterfaceContactDensityReport {
-    let contacts = interface_contacts(protein, mask, cfg.contact_cutoff);
+    let contacts = ctx.n_cross_chain_pairs();
     let interface_area = area
         .map(|a| a.interface_area)
         .unwrap_or(contacts as f32 * 20.0);
@@ -42,18 +42,30 @@ pub fn compute_interface_contact_density(
     }
 }
 
+/// Legacy entry point — builds an `InterfaceContext` internally.
+pub fn compute_interface_contact_density(
+    protein: &Protein,
+    mask: &[u8],
+    cfg: &InterfaceConfig,
+    area: Option<&InterfaceAreaReport>,
+) -> InterfaceContactDensityReport {
+    let ctx = crate::pipeline::interface::InterfaceContext::build(protein, mask, cfg.contact_cutoff);
+    compute_interface_contact_density_from_ctx(&ctx, cfg, area)
+}
+
+#[allow(dead_code)]
 fn interface_contacts(protein: &Protein, mask: &[u8], cutoff: f32) -> usize {
     let cutoff2 = cutoff * cutoff;
     let mut count_fn: fn(&Protein, &[u8], usize, f32) -> usize = count_contacts_for_i_scalar;
     #[cfg(target_arch = "x86_64")]
     {
-        if std::arch::is_x86_feature_detected!("avx2") {
+        if crate::core::simd::cpu_features::has_avx2() {
             count_fn = count_contacts_for_i_avx2;
         }
     }
     #[cfg(target_arch = "aarch64")]
     {
-        if std::arch::is_aarch64_feature_detected!("neon") {
+        if crate::core::simd::cpu_features::has_neon() {
             count_fn = count_contacts_for_i_neon;
         }
     }
@@ -68,6 +80,7 @@ fn interface_contacts(protein: &Protein, mask: &[u8], cutoff: f32) -> usize {
     contacts
 }
 
+#[allow(dead_code)]
 fn count_contacts_for_i_scalar(protein: &Protein, mask: &[u8], i: usize, cutoff2: f32) -> usize {
     let n = protein.n_res;
     let chain_id = protein.chain_id[i];
@@ -100,6 +113,7 @@ fn count_contacts_for_i_avx2(protein: &Protein, mask: &[u8], i: usize, cutoff2: 
 
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
+#[allow(unsafe_op_in_unsafe_fn, dead_code)]
 unsafe fn count_contacts_for_i_avx2_impl(
     protein: &Protein,
     mask: &[u8],
@@ -174,6 +188,7 @@ fn count_contacts_for_i_neon(protein: &Protein, mask: &[u8], i: usize, cutoff2: 
 
 #[cfg(target_arch = "aarch64")]
 #[target_feature(enable = "neon")]
+#[allow(unsafe_op_in_unsafe_fn, dead_code)]
 unsafe fn count_contacts_for_i_neon_impl(
     protein: &Protein,
     mask: &[u8],

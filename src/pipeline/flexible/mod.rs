@@ -62,10 +62,18 @@ impl Stage for Stage2Flexible {
         }
 
         for idx in 0..batch.proteins.len() {
-            let protein = &batch.proteins[idx];
-            let mask = &batch.bad_masks[idx];
-            let stats =
-                compute_flexible_stats(protein, mask, self.min_helix_len, self.min_strand_len)?;
+            let protein = batch.proteins[idx].clone();
+            let mask = batch.bad_masks[idx].clone();
+            let graph = batch
+                .ensure_contact_graph_chain(idx, &protein, &mask, CONTACT_CUTOFF)
+                .clone();
+            let stats = compute_flexible_stats_with_graph(
+                &protein,
+                &mask,
+                &graph,
+                self.min_helix_len,
+                self.min_strand_len,
+            )?;
             report.entries[idx].stage2_2 = Some(stats);
         }
 
@@ -73,9 +81,27 @@ impl Stage for Stage2Flexible {
     }
 }
 
+/// Legacy entry point — builds the contact graph itself.
 pub(crate) fn compute_flexible_stats(
     protein: &crate::core::Protein,
     mask: &[u8],
+    min_helix_len: usize,
+    min_strand_len: usize,
+) -> Result<Stage2FlexibleStats> {
+    if mask.len() != protein.n_res {
+        return Err(anyhow!("bad mask length mismatch"));
+    }
+    let graph = crate::core::contact_graph::build_contact_graph(protein, mask, CONTACT_CUTOFF);
+    compute_flexible_stats_with_graph(protein, mask, &graph, min_helix_len, min_strand_len)
+}
+
+/// Preferred entry point: uses a pre-built CA-CA contact graph from the
+/// batch cache, avoiding the previous O(N²) rebuild that ran once per
+/// dependent stage.
+pub(crate) fn compute_flexible_stats_with_graph(
+    protein: &crate::core::Protein,
+    mask: &[u8],
+    graph: &[Vec<usize>],
     min_helix_len: usize,
     min_strand_len: usize,
 ) -> Result<Stage2FlexibleStats> {
@@ -97,7 +123,6 @@ pub(crate) fn compute_flexible_stats(
         min_helix_len,
         min_strand_len,
     );
-    let graph = crate::core::contact_graph::build_contact_graph(protein, mask, CONTACT_CUTOFF);
 
     let mut flexible_regions = Vec::new();
     let mut linker_like = 0usize;
@@ -122,7 +147,6 @@ pub(crate) fn compute_flexible_stats(
         };
         let asymmetric = max_side >= 0.18 && max_side >= 3.0 * min_side + 0.05;
 
-        // Heuristic rules tuned for length and contact asymmetry against structured regions.
         let class = if seg.length > 15 && contact_density < 0.08 {
             FlexibleClass::DisorderedLike
         } else if (5..=15).contains(&seg.length) && asymmetric {

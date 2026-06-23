@@ -2,7 +2,7 @@ use serde::Serialize;
 
 use crate::core::Protein;
 use crate::pipeline::generative_output_sanity::GenerativeSanityConfig;
-use std::collections::HashMap;
+use rustc_hash::FxHashMap as HashMap;
 
 const SURFACE_NEIGHBOR_DIST: f32 = 10.0;
 const PATCH_DIST: f32 = 8.0;
@@ -96,7 +96,7 @@ struct SpatialGrid {
 
 impl SpatialGrid {
     fn new_surface(protein: &Protein, surface: &[usize], cell_size: f32) -> Self {
-        let mut cells: HashMap<(i32, i32, i32), Vec<usize>> = HashMap::new();
+        let mut cells: HashMap<(i32, i32, i32), Vec<usize>> = HashMap::default();
         for &i in surface {
             let key = cell_key(protein.ca_x[i], protein.ca_y[i], protein.ca_z[i], cell_size);
             cells.entry(key).or_default().push(i);

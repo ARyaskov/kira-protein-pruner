@@ -38,8 +38,13 @@ pub fn load_mmcif<P: AsRef<Path>>(path: P) -> Result<(Protein, ParseStats)> {
     let mut stats = ParseStats::default();
     stats.residues_total = model.chains.iter().map(|chain| chain.residues.len()).sum();
 
-    for chain in &model.chains {
-        let chain_id = chain_id_to_ascii(chain.id.as_u8());
+    for (chain_idx, chain) in model.chains.iter().enumerate() {
+        if chain_idx >= 256 {
+            return Err(anyhow::anyhow!(
+                "mmCIF contains more than 256 distinct chains; raise Protein::chain_id width to u16"
+            ));
+        }
+        let chain_id = chain_id_to_ascii(chain_idx as u8);
         for residue in &chain.residues {
             let mut n = None;
             let mut ca = None;
@@ -96,6 +101,7 @@ pub fn load_mmcif<P: AsRef<Path>>(path: P) -> Result<(Protein, ParseStats)> {
     stats.residues_kept = protein.n_res;
 
     crate::core::pdb::normalize_by_ca(&mut protein);
+    protein.populate_cb();
 
     Ok((protein, stats))
 }
@@ -321,390 +327,20 @@ fn parse_mmcif_bytes(bytes: &[u8]) -> Result<(Protein, ParseStats)> {
     stats.residues_kept = protein.n_res;
 
     crate::core::pdb::normalize_by_ca(&mut protein);
+    protein.populate_cb();
 
     Ok((protein, stats))
 }
 
+/// Streaming reader path: previously contained a ~400-line clone of
+/// `parse_mmcif_bytes` operating on owned `String` tokens instead of
+/// borrowed `&str` views. We now read the file into memory and delegate
+/// to `parse_mmcif_bytes`. For files large enough that this matters, the
+/// memory-mapped path in `load_mmcif_fast` is preferred anyway.
 fn parse_mmcif_reader<R: BufRead>(mut reader: R) -> Result<(Protein, ParseStats)> {
-    let mut in_loop = false;
-    let mut collecting_cols = false;
-    let mut loop_is_atom_site = false;
-    let mut cols: Vec<String> = Vec::new();
-    let mut row_tokens: Vec<String> = Vec::new();
-
-    let mut col_group = None;
-    let mut col_atom = None;
-    let mut col_comp = None;
-    let mut col_chain = None;
-    let mut col_seq = None;
-    let mut col_x = None;
-    let mut col_y = None;
-    let mut col_z = None;
-    let mut col_alt = None;
-    let mut col_model = None;
-
-    let mut chain_map: HashMap<String, u8> = HashMap::new();
-    let mut chain_order: Vec<u8> = Vec::new();
-    let mut residues: HashMap<u8, BTreeMap<i32, ResidueAccum>> = HashMap::new();
-    let mut stats = ParseStats::default();
-
-    let mut line = String::new();
-    loop {
-        line.clear();
-        let n = reader.read_line(&mut line)?;
-        if n == 0 {
-            break;
-        }
-        let trimmed = line.trim_end();
-
-        if trimmed.starts_with("loop_") {
-            in_loop = true;
-            collecting_cols = true;
-            loop_is_atom_site = false;
-            cols.clear();
-            row_tokens.clear();
-            continue;
-        }
-
-        if in_loop && collecting_cols {
-            if trimmed.starts_with('_') {
-                if trimmed.starts_with("_atom_site.") {
-                    loop_is_atom_site = true;
-                    cols.push(trimmed.to_string());
-                }
-                continue;
-            } else {
-                collecting_cols = false;
-                if loop_is_atom_site {
-                    let (group, atom, comp, chain, seq, x, y, z, alt, model) =
-                        map_atom_site_columns_owned(&cols)?;
-                    col_group = Some(group);
-                    col_atom = Some(atom);
-                    col_comp = Some(comp);
-                    col_chain = Some(chain);
-                    col_seq = Some(seq);
-                    col_x = Some(x);
-                    col_y = Some(y);
-                    col_z = Some(z);
-                    col_alt = alt;
-                    col_model = model;
-                }
-            }
-        }
-
-        if in_loop {
-            if loop_is_atom_site {
-                if is_loop_terminator(trimmed) {
-                    break;
-                }
-                if !trimmed.is_empty() && !trimmed.starts_with('#') {
-                    if trimmed.starts_with(';') {
-                        return Err(anyhow::anyhow!("unsupported multiline token in atom_site"));
-                    }
-                    tokenize_cif_line_owned(trimmed, &mut row_tokens)?;
-                    let row_len = cols.len();
-                    while row_tokens.len() >= row_len && row_len > 0 {
-                        let row = row_tokens.drain(0..row_len).collect::<Vec<String>>();
-                        let (
-                            col_group,
-                            col_atom,
-                            col_comp,
-                            col_chain,
-                            col_seq,
-                            col_x,
-                            col_y,
-                            col_z,
-                        ) = match (
-                            col_group, col_atom, col_comp, col_chain, col_seq, col_x, col_y, col_z,
-                        ) {
-                            (
-                                Some(group),
-                                Some(atom),
-                                Some(comp),
-                                Some(chain),
-                                Some(seq),
-                                Some(x),
-                                Some(y),
-                                Some(z),
-                            ) => (group, atom, comp, chain, seq, x, y, z),
-                            _ => return Err(anyhow::anyhow!("missing _atom_site columns")),
-                        };
-                        process_atom_site_row_owned(
-                            &row,
-                            col_group,
-                            col_atom,
-                            col_comp,
-                            col_chain,
-                            col_seq,
-                            col_x,
-                            col_y,
-                            col_z,
-                            col_alt,
-                            col_model,
-                            &mut chain_map,
-                            &mut chain_order,
-                            &mut residues,
-                            &mut stats,
-                        )?;
-                    }
-                }
-            } else if is_loop_terminator(trimmed) {
-                if trimmed.starts_with("loop_") {
-                    in_loop = true;
-                    collecting_cols = true;
-                    loop_is_atom_site = false;
-                    cols.clear();
-                    row_tokens.clear();
-                } else {
-                    in_loop = false;
-                }
-            }
-        }
-    }
-
-    if residues.is_empty() {
-        return Err(anyhow::anyhow!("mmCIF missing _atom_site loop"));
-    }
-
-    let mut protein = Protein::new();
-    for chain_id in chain_order {
-        if let Some(chain_residues) = residues.get(&chain_id) {
-            for (_seq_id, res) in chain_residues {
-                stats.residues_total += 1;
-                let ca = match res.ca {
-                    Some(ca) => ca,
-                    None => {
-                        stats.residues_dropped_missing_ca += 1;
-                        continue;
-                    }
-                };
-
-                protein.ca_x.push(ca.x);
-                protein.ca_y.push(ca.y);
-                protein.ca_z.push(ca.z);
-                protein.plddt.push(f32::NAN);
-
-                push_atom_or_nan_sel(&mut protein.n_x, &mut protein.n_y, &mut protein.n_z, res.n);
-                if res.n.is_none() {
-                    stats.missing_n += 1;
-                }
-
-                push_atom_or_nan_sel(&mut protein.c_x, &mut protein.c_y, &mut protein.c_z, res.c);
-                if res.c.is_none() {
-                    stats.missing_c += 1;
-                }
-
-                push_atom_or_nan_sel(&mut protein.o_x, &mut protein.o_y, &mut protein.o_z, res.o);
-                if res.o.is_none() {
-                    stats.missing_o += 1;
-                }
-
-                let aa = map_residue_str(&res.res_name);
-                if aa == 20 {
-                    stats.unknown_residue += 1;
-                }
-                protein.aa.push(aa);
-                protein.chain_id.push(chain_id);
-            }
-        }
-    }
-
-    protein.n_res = protein.aa.len();
-    stats.residues_kept = protein.n_res;
-
-    crate::core::pdb::normalize_by_ca(&mut protein);
-
-    Ok((protein, stats))
-}
-
-fn map_atom_site_columns_owned(
-    cols: &[String],
-) -> Result<(
-    usize,
-    usize,
-    usize,
-    usize,
-    usize,
-    usize,
-    usize,
-    usize,
-    Option<usize>,
-    Option<usize>,
-)> {
-    let mut group = None;
-    let mut atom = None;
-    let mut comp = None;
-    let mut chain = None;
-    let mut seq = None;
-    let mut x = None;
-    let mut y = None;
-    let mut z = None;
-    let mut alt = None;
-    let mut model = None;
-    for (idx, col) in cols.iter().enumerate() {
-        match col.as_str() {
-            "_atom_site.group_PDB" => group = Some(idx),
-            "_atom_site.label_atom_id" => atom = Some(idx),
-            "_atom_site.label_comp_id" => comp = Some(idx),
-            "_atom_site.label_asym_id" => chain = Some(idx),
-            "_atom_site.label_seq_id" => seq = Some(idx),
-            "_atom_site.Cartn_x" => x = Some(idx),
-            "_atom_site.Cartn_y" => y = Some(idx),
-            "_atom_site.Cartn_z" => z = Some(idx),
-            "_atom_site.label_alt_id" => alt = Some(idx),
-            "_atom_site.pdbx_PDB_model_num" => model = Some(idx),
-            _ => {}
-        }
-    }
-    Ok((
-        group.ok_or_else(|| anyhow::anyhow!("missing _atom_site.group_PDB"))?,
-        atom.ok_or_else(|| anyhow::anyhow!("missing _atom_site.label_atom_id"))?,
-        comp.ok_or_else(|| anyhow::anyhow!("missing _atom_site.label_comp_id"))?,
-        chain.ok_or_else(|| anyhow::anyhow!("missing _atom_site.label_asym_id"))?,
-        seq.ok_or_else(|| anyhow::anyhow!("missing _atom_site.label_seq_id"))?,
-        x.ok_or_else(|| anyhow::anyhow!("missing _atom_site.Cartn_x"))?,
-        y.ok_or_else(|| anyhow::anyhow!("missing _atom_site.Cartn_y"))?,
-        z.ok_or_else(|| anyhow::anyhow!("missing _atom_site.Cartn_z"))?,
-        alt,
-        model,
-    ))
-}
-
-fn process_atom_site_row_owned(
-    row: &[String],
-    col_group: usize,
-    col_atom: usize,
-    col_comp: usize,
-    col_chain: usize,
-    col_seq: usize,
-    col_x: usize,
-    col_y: usize,
-    col_z: usize,
-    col_alt: Option<usize>,
-    col_model: Option<usize>,
-    chain_map: &mut HashMap<String, u8>,
-    chain_order: &mut Vec<u8>,
-    residues: &mut HashMap<u8, BTreeMap<i32, ResidueAccum>>,
-    stats: &mut ParseStats,
-) -> Result<()> {
-    if row.get(col_group).map(|s| s.as_str()).unwrap_or("") != "ATOM" {
-        return Ok(());
-    }
-    if let Some(idx) = col_model {
-        if row.get(idx).map(|s| s.as_str()).unwrap_or("") != "1" {
-            return Ok(());
-        }
-    }
-    if let Some(idx) = col_alt {
-        let alt = row.get(idx).map(|s| s.as_str()).unwrap_or("");
-        if alt != "." && alt != "A" && alt != "?" {
-            return Ok(());
-        }
-    }
-
-    let atom_name = row.get(col_atom).map(|s| s.as_str()).unwrap_or("");
-    let atom_kind = match atom_name {
-        "N" => AtomKind::N,
-        "CA" => AtomKind::CA,
-        "C" => AtomKind::C,
-        "O" => AtomKind::O,
-        _ => return Ok(()),
-    };
-    let res_name = row.get(col_comp).map(|s| s.as_str()).unwrap_or("");
-    let chain_label = row.get(col_chain).map(|s| s.as_str()).unwrap_or("");
-    let seq_id = row
-        .get(col_seq)
-        .map(|s| s.as_str())
-        .unwrap_or("")
-        .parse::<i32>()
-        .ok();
-    let (x, y, z) = match (
-        row.get(col_x)
-            .map(|s| s.as_str())
-            .unwrap_or("")
-            .parse::<f32>(),
-        row.get(col_y)
-            .map(|s| s.as_str())
-            .unwrap_or("")
-            .parse::<f32>(),
-        row.get(col_z)
-            .map(|s| s.as_str())
-            .unwrap_or("")
-            .parse::<f32>(),
-    ) {
-        (Ok(x), Ok(y), Ok(z)) => (x, y, z),
-        _ => return Ok(()),
-    };
-    let seq_id = match seq_id {
-        Some(value) => value,
-        None => return Ok(()),
-    };
-
-    let chain_id = if let Some(&chain_id) = chain_map.get(chain_label) {
-        chain_id
-    } else {
-        let chain_id = chain_char_for_index(chain_map.len() as u8) as u8;
-        chain_map.insert(chain_label.to_string(), chain_id);
-        chain_order.push(chain_id);
-        chain_id
-    };
-
-    let chain_entry = residues.entry(chain_id).or_insert_with(BTreeMap::new);
-    let entry = chain_entry
-        .entry(seq_id)
-        .or_insert_with(ResidueAccum::default);
-    if entry.res_name.is_empty() {
-        entry.res_name = res_name.to_string();
-    }
-    let atom = AtomSel {
-        alt_loc: b'A',
-        x,
-        y,
-        z,
-    };
-    match atom_kind {
-        AtomKind::N => pick_atom(&mut entry.n, atom),
-        AtomKind::CA => pick_atom(&mut entry.ca, atom),
-        AtomKind::C => pick_atom(&mut entry.c, atom),
-        AtomKind::O => pick_atom(&mut entry.o, atom),
-    }
-    let _ = stats;
-    Ok(())
-}
-
-fn tokenize_cif_line_owned(line: &str, out: &mut Vec<String>) -> Result<()> {
-    let mut chars = line.chars().peekable();
-    while let Some(ch) = chars.peek().copied() {
-        if ch.is_whitespace() {
-            chars.next();
-            continue;
-        }
-        if ch == '\'' || ch == '"' {
-            let quote = ch;
-            chars.next();
-            let mut token = String::new();
-            while let Some(c) = chars.next() {
-                if c == quote {
-                    break;
-                }
-                token.push(c);
-            }
-            out.push(token);
-            continue;
-        }
-        let mut token = String::new();
-        while let Some(c) = chars.peek().copied() {
-            if c.is_whitespace() {
-                break;
-            }
-            token.push(c);
-            chars.next();
-        }
-        if !token.is_empty() {
-            out.push(token);
-        }
-    }
-    Ok(())
+    let mut buf = Vec::new();
+    reader.read_to_end(&mut buf).context("read mmCIF stream")?;
+    parse_mmcif_bytes(&buf)
 }
 
 fn map_atom_site_columns(
@@ -785,12 +421,18 @@ fn process_atom_site_row(
             return Ok(());
         }
     }
-    if let Some(idx) = col_alt {
+    let alt_byte = if let Some(idx) = col_alt {
         let alt = row.get(idx).copied().unwrap_or("");
         if alt != "." && alt != "A" && alt != "?" {
             return Ok(());
         }
-    }
+        match alt {
+            "A" => b'A',
+            _ => b' ',
+        }
+    } else {
+        b' '
+    };
 
     let atom_name = row.get(col_atom).copied().unwrap_or("");
     let atom_kind = match atom_name {
@@ -819,7 +461,13 @@ fn process_atom_site_row(
     let chain_id = if let Some(&chain_id) = chain_map.get(chain_label) {
         chain_id
     } else {
-        let chain_id = chain_char_for_index(chain_map.len() as u8) as u8;
+        let count = chain_map.len();
+        if count >= 256 {
+            return Err(anyhow::anyhow!(
+                "mmCIF contains more than 256 distinct chains; raise Protein::chain_id width to u16"
+            ));
+        }
+        let chain_id = count as u8;
         chain_map.insert(chain_label.to_string(), chain_id);
         chain_order.push(chain_id);
         chain_id
@@ -833,7 +481,7 @@ fn process_atom_site_row(
         entry.res_name = res_name.to_string();
     }
     let atom = AtomSel {
-        alt_loc: b'A',
+        alt_loc: alt_byte,
         x,
         y,
         z,
@@ -1127,22 +775,36 @@ fn map_chain_id_token(
     if let Some(mapped) = chain_map.get(token) {
         return Ok(mapped.clone());
     }
-    let mapped = chain_char_for_index(*next_chain_idx);
-    *next_chain_idx += 1;
-    let mapped = mapped.to_string();
+    let mapped = bijective_base26_label(*next_chain_idx as u32);
+    *next_chain_idx = next_chain_idx
+        .checked_add(1)
+        .ok_or_else(|| anyhow::anyhow!("too many chains in mmCIF (over 256)"))?;
     chain_map.insert(token.to_string(), mapped.clone());
     Ok(mapped)
 }
 
+/// Numeric chain id used internally by `Protein::chain_id`. Returns a
+/// distinct value for every distinct chain in the assembly (up to 256).
+/// Previously `(idx % 26)` aliased chains 0 and 26, 27, …, into the same
+/// ASCII letter, silently corrupting downstream analysis on multimers.
 fn chain_id_to_ascii(idx: u8) -> u8 {
-    chain_char_for_index(idx) as u8
+    idx
 }
 
-const CHAIN_ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-
-fn chain_char_for_index(idx: u8) -> char {
-    let pos = (idx as usize) % CHAIN_ALPHABET.len();
-    CHAIN_ALPHABET[pos] as char
+/// Bijective base-26 encoder (Excel-column style): 0→"A", 25→"Z", 26→"AA",
+/// 27→"AB", …. Used to serialize chain ids back to human-readable labels
+/// without collisions on large assemblies.
+pub(crate) fn bijective_base26_label(mut n: u32) -> String {
+    let mut buf = Vec::with_capacity(3);
+    n += 1;
+    while n > 0 {
+        n -= 1;
+        buf.push(b'A' + (n % 26) as u8);
+        n /= 26;
+    }
+    buf.reverse();
+    // SAFETY: bytes are guaranteed ASCII letters A-Z.
+    unsafe { String::from_utf8_unchecked(buf) }
 }
 
 fn map_residue(res_name: ResidueName) -> u8 {

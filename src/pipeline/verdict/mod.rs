@@ -77,7 +77,6 @@ pub(crate) fn compute_mode_verdicts(
     let packing_score = packing.core_packing_score;
     let contamination = motif.motif_contamination_score;
 
-    // Mode thresholds favor stability and packing for scaffolds, interfaces for binders.
     let scaffold = if stability_score >= 0.7
         && packing_score >= 0.6
         && contamination <= 0.4

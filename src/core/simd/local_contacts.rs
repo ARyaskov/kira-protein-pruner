@@ -1,4 +1,9 @@
-#![allow(unsafe_op_in_unsafe_fn)]
+//! Per-residue local contact counts (used by packing, buried-polar, and
+//! confidence-correlation filters).
+//!
+//! Edition 2024 makes `unsafe fn` bodies require explicit `unsafe { … }`
+//! wrappers around unsafe operations (`unsafe_op_in_unsafe_fn` is warn-by-default).
+//! The SIMD bodies below wrap their intrinsic blocks accordingly.
 
 use crate::core::Protein;
 
@@ -18,20 +23,14 @@ pub fn count_local_contacts_same_chain(
     }
     let r2 = radius * radius;
     #[cfg(target_arch = "x86_64")]
-    {
-        if std::arch::is_x86_feature_detected!("avx2") {
-            unsafe {
-                return count_local_contacts_same_chain_avx2(protein, mask, idx, radius, r2);
-            }
-        }
+    if crate::core::simd::cpu_features::has_avx2() {
+        // SAFETY: cached `is_x86_feature_detected!("avx2")` is true on this CPU.
+        return unsafe { count_local_contacts_same_chain_avx2(protein, mask, idx, radius, r2) };
     }
     #[cfg(target_arch = "aarch64")]
-    {
-        if std::arch::is_aarch64_feature_detected!("neon") {
-            unsafe {
-                return count_local_contacts_same_chain_neon(protein, mask, idx, radius, r2);
-            }
-        }
+    if crate::core::simd::cpu_features::has_neon() {
+        // SAFETY: cached `is_aarch64_feature_detected!("neon")` is true on this CPU.
+        return unsafe { count_local_contacts_same_chain_neon(protein, mask, idx, radius, r2) };
     }
     count_local_contacts_same_chain_scalar(protein, mask, idx, radius, r2)
 }
@@ -75,6 +74,7 @@ fn count_local_contacts_same_chain_scalar(
 
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
+#[allow(unsafe_op_in_unsafe_fn)]
 unsafe fn count_local_contacts_same_chain_avx2(
     protein: &Protein,
     mask: &[u8],
@@ -151,6 +151,7 @@ unsafe fn count_local_contacts_same_chain_avx2(
 
 #[cfg(target_arch = "aarch64")]
 #[target_feature(enable = "neon")]
+#[allow(unsafe_op_in_unsafe_fn)]
 unsafe fn count_local_contacts_same_chain_neon(
     protein: &Protein,
     mask: &[u8],

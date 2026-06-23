@@ -1,10 +1,11 @@
 use anyhow::{Result, anyhow};
+use rayon::prelude::*;
 use serde::Serialize;
 use std::path::PathBuf;
 
 use crate::core::{Batch, RunReport, Stage};
 use crate::pipeline::structure_topology::{
-    StructureTopologyConfig, StructureTopologyReport, run_structure_topology_stage,
+    StructureTopologyConfig, StructureTopologyReport, run_structure_topology_stage_with_graph,
 };
 
 #[derive(Debug, Serialize, Clone)]
@@ -39,18 +40,42 @@ impl Stage for Stage2StructureTopology {
             return Err(anyhow!("missing bad-region masks"));
         }
 
+        let cutoff = self.config.contact_cutoff;
         for idx in 0..batch.proteins.len() {
-            let protein = &batch.proteins[idx];
-            let mask = &batch.bad_masks[idx];
-            let topo = run_structure_topology_stage(protein, mask, &self.config);
+            let protein = batch.proteins[idx].clone();
+            let mask = batch.bad_masks[idx].clone();
+            let _ = batch.ensure_contact_graph_chain(idx, &protein, &mask, cutoff);
+        }
+
+        let cfg = &self.config;
+        let graphs: Vec<&Vec<Vec<usize>>> = batch
+            .contact_graph_chain
+            .iter()
+            .map(|g| g.as_ref().expect("populated above"))
+            .collect();
+        let reports: Vec<StructureTopologyReport> = batch
+            .proteins
+            .par_iter()
+            .zip(batch.bad_masks.par_iter())
+            .zip(graphs.par_iter())
+            .map(|((protein, mask), graph)| {
+                run_structure_topology_stage_with_graph(protein, mask, graph.as_slice(), cfg)
+            })
+            .collect();
+
+        for (idx, topo) in reports.into_iter().enumerate() {
             let entry = &mut report.entries[idx];
+            let passes = topo.passes_thresholds;
+            let first_reason = topo.reject_reasons.first().cloned();
             entry.stage2_topology_sanity = Some(Stage2StructureTopologyStats {
-                topology: topo.clone(),
+                topology: topo,
             });
-            if !topo.passes_thresholds {
+            if !passes {
                 entry.reject = true;
-                if entry.reject_reason.is_none() && !topo.reject_reasons.is_empty() {
-                    entry.reject_reason = Some(topo.reject_reasons[0].clone());
+                if entry.reject_reason.is_none() {
+                    if let Some(r) = first_reason {
+                        entry.reject_reason = Some(r);
+                    }
                 }
             }
         }

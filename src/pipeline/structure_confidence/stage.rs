@@ -64,6 +64,14 @@ impl Stage for Stage2StructureConfidence {
             None => None,
         };
 
+        if (plddt_from_json.is_some() || pae_from_json.is_some()) && batch.proteins.len() > 1 {
+            return Err(anyhow!(
+                "pLDDT/PAE sidecar JSON is single-protein but batch has {} proteins; \
+                 supply a sidecar per protein or run them one at a time",
+                batch.proteins.len()
+            ));
+        }
+
         for idx in 0..batch.proteins.len() {
             let protein = &batch.proteins[idx];
             let mask = &batch.bad_masks[idx];
@@ -72,10 +80,32 @@ impl Stage for Stage2StructureConfidence {
                 .as_ref()
                 .map(|g| &g.geometry);
 
-            let inputs = StructureConfidenceInputs {
-                plddt: plddt_from_json.clone(),
-                pae: pae_from_json.clone(),
+            let plddt = match &plddt_from_json {
+                Some(v) if v.len() == protein.n_res => Some(v.clone()),
+                Some(v) => {
+                    return Err(anyhow!(
+                        "pLDDT JSON length ({}) does not match protein {} length ({})",
+                        v.len(),
+                        idx,
+                        protein.n_res,
+                    ));
+                }
+                None => None,
             };
+            let pae = match &pae_from_json {
+                Some(p) if p.n == protein.n_res => Some(p.clone()),
+                Some(p) => {
+                    return Err(anyhow!(
+                        "PAE JSON size ({}) does not match protein {} length ({})",
+                        p.n,
+                        idx,
+                        protein.n_res,
+                    ));
+                }
+                None => None,
+            };
+
+            let inputs = StructureConfidenceInputs { plddt, pae };
 
             let confidence =
                 run_structure_confidence_stage(protein, mask, geom, None, &inputs, &self.config);

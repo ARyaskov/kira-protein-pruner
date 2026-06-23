@@ -1,4 +1,3 @@
-#![allow(unsafe_op_in_unsafe_fn)]
 
 use serde::Serialize;
 
@@ -18,13 +17,16 @@ pub struct BuriedPolarInterfaceReport {
     pub reject_reason: Option<String>,
 }
 
-pub fn compute_buried_polar_interface(
+/// Preferred entry point: reuse the shared `InterfaceContext` for the
+/// interface mask. Buried-ness and H-bond detection still need protein
+/// coordinates, so we keep `protein`/`mask` as parameters.
+pub fn compute_buried_polar_interface_from_ctx(
     protein: &Protein,
     mask: &[u8],
     cfg: &InterfaceConfig,
+    ctx: &crate::pipeline::interface::InterfaceContext,
 ) -> BuriedPolarInterfaceReport {
-    let (interface_res, interface_residue_count) =
-        interface_residues(protein, mask, cfg.contact_cutoff);
+    let interface_residue_count = ctx.n_interface_residues();
     if interface_residue_count == 0 {
         return BuriedPolarInterfaceReport {
             unsatisfied_buried_polar_count: 0,
@@ -37,13 +39,13 @@ pub fn compute_buried_polar_interface(
 
     let mut unsatisfied = 0usize;
     for i in 0..protein.n_res {
-        if !interface_res[i] {
+        if !ctx.interface_mask[i] {
             continue;
         }
         if !is_buried(protein, mask, i) {
             continue;
         }
-        if !has_cross_chain_hbond(protein, mask, i, &interface_res) {
+        if !has_cross_chain_hbond(protein, mask, i, &ctx.interface_mask) {
             unsatisfied += 1;
         }
     }
@@ -65,19 +67,30 @@ pub fn compute_buried_polar_interface(
     }
 }
 
+/// Legacy entry point — builds the context itself.
+pub fn compute_buried_polar_interface(
+    protein: &Protein,
+    mask: &[u8],
+    cfg: &InterfaceConfig,
+) -> BuriedPolarInterfaceReport {
+    let ctx = crate::pipeline::interface::InterfaceContext::build(protein, mask, cfg.contact_cutoff);
+    compute_buried_polar_interface_from_ctx(protein, mask, cfg, &ctx)
+}
+
+#[allow(dead_code)]
 fn interface_residues(protein: &Protein, mask: &[u8], cutoff: f32) -> (Vec<bool>, usize) {
     let cutoff2 = cutoff * cutoff;
     let mut interface = vec![false; protein.n_res];
     let mut proc_fn: fn(&Protein, &[u8], usize, f32, &mut [bool]) = interface_for_i_scalar;
     #[cfg(target_arch = "x86_64")]
     {
-        if std::arch::is_x86_feature_detected!("avx2") {
+        if crate::core::simd::cpu_features::has_avx2() {
             proc_fn = interface_for_i_avx2;
         }
     }
     #[cfg(target_arch = "aarch64")]
     {
-        if std::arch::is_aarch64_feature_detected!("neon") {
+        if crate::core::simd::cpu_features::has_neon() {
             proc_fn = interface_for_i_neon;
         }
     }
@@ -92,24 +105,26 @@ fn interface_residues(protein: &Protein, mask: &[u8], cutoff: f32) -> (Vec<bool>
     (interface, count)
 }
 
+#[allow(dead_code)]
 fn is_buried(protein: &Protein, mask: &[u8], idx: usize) -> bool {
     let cutoff2 = BURIED_NEIGHBOR_DIST * BURIED_NEIGHBOR_DIST;
     let mut count_fn: fn(&Protein, &[u8], usize, f32) -> usize = buried_neighbor_count_scalar;
     #[cfg(target_arch = "x86_64")]
     {
-        if std::arch::is_x86_feature_detected!("avx2") {
+        if crate::core::simd::cpu_features::has_avx2() {
             count_fn = buried_neighbor_count_avx2;
         }
     }
     #[cfg(target_arch = "aarch64")]
     {
-        if std::arch::is_aarch64_feature_detected!("neon") {
+        if crate::core::simd::cpu_features::has_neon() {
             count_fn = buried_neighbor_count_neon;
         }
     }
     count_fn(protein, mask, idx, cutoff2) >= BURIED_NEIGHBOR_MIN
 }
 
+#[allow(dead_code)]
 fn has_cross_chain_hbond(protein: &Protein, mask: &[u8], idx: usize, interface: &[bool]) -> bool {
     let cutoff2 = HBOND_MAX_DIST * HBOND_MAX_DIST;
     let chain_id = protein.chain_id[idx];
@@ -160,6 +175,7 @@ fn dist2(x1: f32, y1: f32, z1: f32, x2: f32, y2: f32, z2: f32) -> f32 {
     dx * dx + dy * dy + dz * dz
 }
 
+#[allow(dead_code)]
 fn interface_for_i_scalar(
     protein: &Protein,
     mask: &[u8],
@@ -203,6 +219,7 @@ fn interface_for_i_avx2(
 
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
+#[allow(unsafe_op_in_unsafe_fn, dead_code)]
 unsafe fn interface_for_i_avx2_impl(
     protein: &Protein,
     mask: &[u8],
@@ -286,6 +303,7 @@ fn interface_for_i_neon(
 
 #[cfg(target_arch = "aarch64")]
 #[target_feature(enable = "neon")]
+#[allow(unsafe_op_in_unsafe_fn, dead_code)]
 unsafe fn interface_for_i_neon_impl(
     protein: &Protein,
     mask: &[u8],
@@ -356,6 +374,7 @@ unsafe fn interface_for_i_neon_impl(
     }
 }
 
+#[allow(dead_code)]
 fn buried_neighbor_count_scalar(protein: &Protein, mask: &[u8], idx: usize, cutoff2: f32) -> usize {
     let chain_id = protein.chain_id[idx];
     let ax = protein.ca_x[idx];
@@ -393,6 +412,7 @@ fn buried_neighbor_count_avx2(protein: &Protein, mask: &[u8], idx: usize, cutoff
 
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
+#[allow(unsafe_op_in_unsafe_fn, dead_code)]
 unsafe fn buried_neighbor_count_avx2_impl(
     protein: &Protein,
     mask: &[u8],
@@ -475,6 +495,7 @@ fn buried_neighbor_count_neon(protein: &Protein, mask: &[u8], idx: usize, cutoff
 
 #[cfg(target_arch = "aarch64")]
 #[target_feature(enable = "neon")]
+#[allow(unsafe_op_in_unsafe_fn, dead_code)]
 unsafe fn buried_neighbor_count_neon_impl(
     protein: &Protein,
     mask: &[u8],

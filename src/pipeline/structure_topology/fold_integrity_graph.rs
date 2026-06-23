@@ -11,12 +11,23 @@ pub struct FoldIntegrityReport {
     pub reject_reason: Option<String>,
 }
 
+/// Legacy entry point — builds the contact graph itself.
 pub fn compute_fold_integrity(
     protein: &Protein,
     mask: &[u8],
     cfg: &StructureTopologyConfig,
 ) -> FoldIntegrityReport {
     let graph = crate::core::contact_graph::build_contact_graph(protein, mask, cfg.contact_cutoff);
+    compute_fold_integrity_with_graph(protein, mask, &graph, cfg)
+}
+
+/// Preferred entry point: takes a pre-built CA-CA graph from the batch cache.
+pub fn compute_fold_integrity_with_graph(
+    protein: &Protein,
+    mask: &[u8],
+    graph: &[Vec<usize>],
+    cfg: &StructureTopologyConfig,
+) -> FoldIntegrityReport {
     let mut visited = vec![false; protein.n_res];
     let mut component_sizes = Vec::new();
 

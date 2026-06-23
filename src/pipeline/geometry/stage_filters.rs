@@ -1,4 +1,5 @@
 use anyhow::{Result, anyhow};
+use rayon::prelude::*;
 use serde::Serialize;
 use std::path::PathBuf;
 
@@ -37,18 +38,29 @@ impl Stage for Stage1GeometryFilters {
             return Err(anyhow!("missing bad-region masks"));
         }
 
-        for idx in 0..batch.proteins.len() {
-            let protein = &batch.proteins[idx];
-            let mask = &batch.bad_masks[idx];
-            let geom = run_geometry_stage(protein, mask, &self.config);
+        let cfg = &self.config;
+        let reports: Vec<GeometryReport> = batch
+            .proteins
+            .par_iter()
+            .zip(batch.bad_masks.par_iter())
+            .map(|(protein, mask)| run_geometry_stage(protein, mask, cfg))
+            .collect();
+
+        for (idx, geom) in reports.into_iter().enumerate() {
             let entry = &mut report.entries[idx];
-            entry.stage1_geom = Some(Stage1GeometryFiltersStats {
-                geometry: geom.clone(),
-            });
-            if !geom.passes_thresholds {
+            let passes = geom.passes_thresholds;
+            let first_reason = if !geom.reject_reasons.is_empty() {
+                Some(geom.reject_reasons[0].clone())
+            } else {
+                None
+            };
+            entry.stage1_geom = Some(Stage1GeometryFiltersStats { geometry: geom });
+            if !passes {
                 entry.reject = true;
-                if entry.reject_reason.is_none() && !geom.reject_reasons.is_empty() {
-                    entry.reject_reason = Some(geom.reject_reasons[0].clone());
+                if entry.reject_reason.is_none() {
+                    if let Some(r) = first_reason {
+                        entry.reject_reason = Some(r);
+                    }
                 }
             }
         }

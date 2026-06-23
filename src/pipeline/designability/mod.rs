@@ -73,7 +73,6 @@ pub(crate) fn compute_designability_stats(
 ) -> Stage2DesignabilityStats {
     let loop_fraction = secondary.loop_fraction;
     let stability_score = stability.stability_score;
-    // Thresholds align with designability bands in the CLI description.
     let class = if stability_score >= 0.8
         && domain.domain_class == crate::core::DomainClass::SingleDomain
         && loop_fraction <= 0.35

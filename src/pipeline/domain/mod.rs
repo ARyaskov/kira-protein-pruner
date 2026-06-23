@@ -71,10 +71,22 @@ impl Stage for Stage2Domain {
         }
 
         for idx in 0..batch.proteins.len() {
-            let protein = &batch.proteins[idx];
-            let mask = &batch.bad_masks[idx];
-            let stats =
-                compute_domain_stats(protein, mask, self.min_domain_residues, self.min_density)?;
+            let (graph, stats) = {
+                let mask = batch.bad_masks[idx].clone();
+                let protein = batch.proteins[idx].clone();
+                let graph = batch
+                    .ensure_contact_graph_chain(idx, &protein, &mask, CONTACT_CUTOFF)
+                    .clone();
+                let stats = compute_domain_stats_with_graph(
+                    &protein,
+                    &mask,
+                    &graph,
+                    self.min_domain_residues,
+                    self.min_density,
+                )?;
+                (graph, stats)
+            };
+            let _ = graph;
             report.entries[idx].stage2_1 = Some(stats);
         }
 
@@ -82,6 +94,7 @@ impl Stage for Stage2Domain {
     }
 }
 
+/// Legacy entry point — builds the contact graph itself.
 pub(crate) fn compute_domain_stats(
     protein: &crate::core::Protein,
     mask: &[u8],
@@ -91,8 +104,24 @@ pub(crate) fn compute_domain_stats(
     if mask.len() != protein.n_res {
         return Err(anyhow!("bad mask length mismatch"));
     }
-
     let graph = crate::core::contact_graph::build_contact_graph(protein, mask, CONTACT_CUTOFF);
+    compute_domain_stats_with_graph(protein, mask, &graph, min_domain_residues, min_density)
+}
+
+/// Preferred entry point: accepts a pre-built contact graph, eliminating
+/// the O(N²) re-build that previously ran in every consumer of the same
+/// 8-Å graph.
+pub(crate) fn compute_domain_stats_with_graph(
+    protein: &crate::core::Protein,
+    mask: &[u8],
+    graph: &[Vec<usize>],
+    min_domain_residues: usize,
+    min_density: f32,
+) -> Result<Stage2DomainStats> {
+    if mask.len() != protein.n_res {
+        return Err(anyhow!("bad mask length mismatch"));
+    }
+
     let chain_ranges = chain_ranges(protein);
     let mut visited = vec![false; protein.n_res];
     let mut domains = Vec::new();
@@ -119,7 +148,6 @@ pub(crate) fn compute_domain_stats(
 
             let residue_count = nodes.len();
             if residue_count >= min_domain_residues {
-                // Density proxy to avoid labeling sparse components as domains.
                 let density = component_density(&graph, &nodes);
                 if density >= min_density {
                     let (min_idx, max_idx) = min_max(&nodes);

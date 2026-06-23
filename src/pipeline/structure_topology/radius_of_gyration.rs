@@ -80,7 +80,7 @@ pub fn compute_radius_of_gyration(
 fn sum_vec(values: &[f32]) -> f32 {
     #[cfg(target_arch = "x86_64")]
     {
-        if std::arch::is_x86_feature_detected!("avx2") {
+        if crate::core::simd::cpu_features::has_avx2() {
             unsafe {
                 return sum_vec_avx2(values);
             }
@@ -88,7 +88,7 @@ fn sum_vec(values: &[f32]) -> f32 {
     }
     #[cfg(target_arch = "aarch64")]
     {
-        if std::arch::is_aarch64_feature_detected!("neon") {
+        if crate::core::simd::cpu_features::has_neon() {
             unsafe {
                 return sum_vec_neon(values);
             }
@@ -100,7 +100,7 @@ fn sum_vec(values: &[f32]) -> f32 {
 fn sum_sq_centered(xs: &[f32], ys: &[f32], zs: &[f32], mx: f32, my: f32, mz: f32) -> f32 {
     #[cfg(target_arch = "x86_64")]
     {
-        if std::arch::is_x86_feature_detected!("avx2") {
+        if crate::core::simd::cpu_features::has_avx2() {
             unsafe {
                 return sum_sq_centered_avx2(xs, ys, zs, mx, my, mz);
             }
@@ -108,7 +108,7 @@ fn sum_sq_centered(xs: &[f32], ys: &[f32], zs: &[f32], mx: f32, my: f32, mz: f32
     }
     #[cfg(target_arch = "aarch64")]
     {
-        if std::arch::is_aarch64_feature_detected!("neon") {
+        if crate::core::simd::cpu_features::has_neon() {
             unsafe {
                 return sum_sq_centered_neon(xs, ys, zs, mx, my, mz);
             }

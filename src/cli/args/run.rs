@@ -19,8 +19,56 @@ pub struct RunArgs {
     #[arg(short, long, help = "Input PDB or mmCIF file")]
     pub input: PathBuf,
 
+    #[arg(
+        long,
+        help = "Optional TOML config file. Replaces hard-coded defaults; \
+                explicit CLI flags still override config values."
+    )]
+    pub config: Option<PathBuf>,
+
     #[arg(long, help = "Write JSON report to file (stdout if omitted)")]
     pub report: Option<PathBuf>,
+
+    #[arg(
+        long,
+        help = "Write per-residue feature TSV to this path. One row per residue \
+                with degree_8a, neighbor_count_10a, is_core/surface, \
+                phi/psi/omega, rama_zone, sap_value, chemistry neighbours, \
+                and more. Use this for downstream ΔΔG / topology-vs-mutation \
+                analyses (e.g. Tsuboyama-style)."
+    )]
+    pub per_residue_tsv: Option<PathBuf>,
+
+    #[arg(
+        long,
+        default_value_t = false,
+        help = "Enable topological-fragility analysis under Gaussian noise."
+    )]
+    pub fragility_enable: bool,
+
+    #[arg(
+        long,
+        default_value = "0.25,0.5,1.0",
+        help = "Comma-separated σ values (Å) for fragility perturbation."
+    )]
+    pub fragility_sigmas: String,
+
+    #[arg(
+        long,
+        default_value_t = 32,
+        help = "Replicas per σ for fragility analysis."
+    )]
+    pub fragility_replicas: usize,
+
+    #[arg(long, default_value_t = 0xC0FFEE_u64, help = "Fragility PRNG seed.")]
+    pub fragility_seed: u64,
+
+    #[arg(
+        long,
+        default_value_t = 0.30,
+        help = "Max mean Jaccard distance at any σ before the protein is rejected."
+    )]
+    pub fragility_max_jaccard: f32,
 
     #[arg(
         long,

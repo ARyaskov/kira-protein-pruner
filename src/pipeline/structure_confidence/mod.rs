@@ -1,5 +1,6 @@
 pub mod confidence_geometry_correlation;
 pub mod pae_consistency;
+pub mod pae_domains;
 pub mod plddt_thresholding;
 pub mod reject_reasons;
 pub mod stage;
@@ -26,6 +27,9 @@ pub struct StructureConfidenceConfig {
     pub pae_high_fraction_max: f32,
     pub enable_correlation_gate: bool,
     pub corr_min: f32,
+    /// AlphaFold3-style PAE-based domain decomposition. Opt-in: requires a
+    /// PAE sidecar. See `pae_domains` module.
+    pub pae_domains: pae_domains::PaeDomainConfig,
 }
 
 impl Default for StructureConfidenceConfig {
@@ -42,6 +46,7 @@ impl Default for StructureConfidenceConfig {
             pae_high_fraction_max: 0.30,
             enable_correlation_gate: false,
             corr_min: 0.5,
+            pae_domains: pae_domains::PaeDomainConfig::default(),
         }
     }
 }
@@ -49,7 +54,7 @@ impl Default for StructureConfidenceConfig {
 #[derive(Debug, Clone)]
 pub struct PAE {
     pub n: usize,
-    pub values: Vec<f32>, // row-major, length n*n
+    pub values: Vec<f32>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -63,6 +68,9 @@ pub struct StructureConfidenceReport {
     pub plddt: Option<plddt_thresholding::PlddtReport>,
     pub pae: Option<pae_consistency::PaeReport>,
     pub correlation: Option<confidence_geometry_correlation::CorrelationReport>,
+    /// AF3-style PAE-based domain decomposition. Present only when a PAE
+    /// sidecar was supplied and `pae_domains.enable` was set.
+    pub pae_domains: Option<pae_domains::PaeDomainReport>,
     pub reject_reasons: Vec<String>,
     pub reject_summary: Option<String>,
     pub passes_thresholds: bool,
@@ -118,6 +126,15 @@ pub fn run_structure_confidence_stage(
             reject_reasons.push(code);
         }
         report.pae = Some(pae_report);
+
+        if cfg.pae_domains.enable {
+            let dom_report = pae_domains::compute_pae_domains(pae, &cfg.pae_domains);
+            if let Some(code) = dom_report.reject_reason.clone() {
+                passes = false;
+                reject_reasons.push(code);
+            }
+            report.pae_domains = Some(dom_report);
+        }
     }
 
     if let (Some(plddt_vals), Some(geom)) = (plddt.as_ref(), geometry_report) {

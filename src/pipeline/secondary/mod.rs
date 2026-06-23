@@ -4,6 +4,8 @@ use std::path::PathBuf;
 
 use crate::core::{Batch, RunReport, Stage};
 
+pub mod dssp;
+
 #[derive(Debug, Serialize, Clone)]
 pub struct Stage2SecondaryStats {
     pub helix_residues: usize,
@@ -124,6 +126,10 @@ pub(crate) fn compute_secondary_stats(
     Ok((stats, reject))
 }
 
+/// Compute SS stats from a *pre-supplied* label vector (used by callers that
+/// already have labels, e.g. the salvage stage applying its own classifier
+/// outputs). Delegates to the shared `secondary_stats_core` to avoid the
+/// previous ~100-line copy of the segment-scanning loop.
 pub(crate) fn compute_secondary_stats_from_labels(
     protein: &crate::core::Protein,
     mask: &[u8],
@@ -136,164 +142,69 @@ pub(crate) fn compute_secondary_stats_from_labels(
 ) -> Result<(Stage2SecondaryStats, Option<String>)> {
     let n = protein.n_res;
     if n < 4 || mask.len() != n || labels.len() != n {
-        let stats = Stage2SecondaryStats {
-            helix_residues: 0,
-            strand_residues: 0,
-            loop_residues: 0,
-            short_loop_residues: 0,
-            long_loop_residues: 0,
-            loop_segments: 0,
-            max_loop_len: 0,
-            helix_segments: 0,
-            strand_segments: 0,
-            max_helix_len: 0,
-            max_strand_len: 0,
-            helix_loop_helix: 0,
-            loop_fraction: 0.0,
-        };
-        return Ok((stats, None));
+        return Ok((empty_secondary_stats(), None));
     }
-
-    let mut helix_segments = 0usize;
-    let mut strand_segments = 0usize;
-    let mut helix_residues = 0usize;
-    let mut strand_residues = 0usize;
-    let mut loop_residues = 0usize;
-    let mut short_loop_residues = 0usize;
-    let mut long_loop_residues = 0usize;
-    let mut loop_segments = 0usize;
-    let mut max_loop_len = 0usize;
-    let mut max_helix_len = 0usize;
-    let mut max_strand_len = 0usize;
-
     let effective =
         apply_secondary_thresholds(protein, mask, labels, min_helix_len, min_strand_len);
-
-    let mut i = 0usize;
-    while i < n {
-        if mask[i] != 0 {
-            i += 1;
-            continue;
-        }
-        let chain_id = protein.chain_id[i];
-        let label = effective[i];
-        if label == 0 {
-            let mut len = 1usize;
-            i += 1;
-            while i < n && mask[i] == 0 && effective[i] == 0 && protein.chain_id[i] == chain_id {
-                len += 1;
-                i += 1;
-            }
-            loop_segments += 1;
-            if len > max_loop_len {
-                max_loop_len = len;
-            }
-            if len >= long_loop_min_len {
-                long_loop_residues += len;
-                loop_residues += len;
-            } else {
-                short_loop_residues += len;
-            }
-            continue;
-        }
-        let mut len = 1usize;
-        i += 1;
-        while i < n && mask[i] == 0 && effective[i] == label && protein.chain_id[i] == chain_id {
-            len += 1;
-            i += 1;
-        }
-        if label == 1 {
-            if len >= min_helix_len {
-                helix_segments += 1;
-                helix_residues += len;
-                if len > max_helix_len {
-                    max_helix_len = len;
-                }
-            } else {
-                short_loop_residues += len;
-            }
-        } else if label == 2 {
-            if len >= min_strand_len {
-                strand_segments += 1;
-                strand_residues += len;
-                if len > max_strand_len {
-                    max_strand_len = len;
-                }
-            } else {
-                short_loop_residues += len;
-            }
-        }
-    }
-
-    let valid_residues = helix_residues + strand_residues + loop_residues + short_loop_residues;
-    let loop_fraction = if valid_residues > 0 {
-        loop_residues as f32 / valid_residues as f32
-    } else {
-        0.0
-    };
-
-    let helix_loop_helix =
-        count_helix_loop_helix(effective.as_slice(), mask, protein.chain_id.as_slice());
-
-    let stats = Stage2SecondaryStats {
-        helix_residues,
-        strand_residues,
-        loop_residues,
-        short_loop_residues,
-        long_loop_residues,
-        loop_segments,
-        max_loop_len,
-        helix_segments,
-        strand_segments,
-        max_helix_len,
-        max_strand_len,
-        helix_loop_helix,
-        loop_fraction,
-    };
-
-    let mut reject_reason = None;
-    if loop_fraction > max_loop_fraction {
-        reject_reason = Some("loop_fraction_high".to_string());
-    } else if helix_segments == 0 && strand_segments == 0 {
-        reject_reason = Some("no_secondary_structure".to_string());
-    } else if helix_loop_helix < min_hlh {
-        reject_reason = Some("no_helix_loop_helix".to_string());
-    }
-
-    Ok((stats, reject_reason))
+    let (stats, _) = secondary_stats_core(
+        protein,
+        mask,
+        &effective,
+        min_helix_len,
+        min_strand_len,
+        long_loop_min_len,
+    );
+    let reject = classify_reject(&stats, max_loop_fraction, min_hlh);
+    Ok((stats, reject))
 }
 
-pub(crate) fn compute_secondary_stats_with_labels(
-    protein: &crate::core::Protein,
-    mask: &[u8],
-    min_helix_len: usize,
-    min_strand_len: usize,
+fn empty_secondary_stats() -> Stage2SecondaryStats {
+    Stage2SecondaryStats {
+        helix_residues: 0,
+        strand_residues: 0,
+        loop_residues: 0,
+        short_loop_residues: 0,
+        long_loop_residues: 0,
+        loop_segments: 0,
+        max_loop_len: 0,
+        helix_segments: 0,
+        strand_segments: 0,
+        max_helix_len: 0,
+        max_strand_len: 0,
+        helix_loop_helix: 0,
+        loop_fraction: 0.0,
+    }
+}
+
+fn classify_reject(
+    stats: &Stage2SecondaryStats,
     max_loop_fraction: f32,
     min_hlh: usize,
-    long_loop_min_len: usize,
-) -> Result<(Stage2SecondaryStats, Option<String>, Vec<u8>)> {
-    let n = protein.n_res;
-    if n < 4 || mask.len() != n {
-        let stats = Stage2SecondaryStats {
-            helix_residues: 0,
-            strand_residues: 0,
-            loop_residues: 0,
-            short_loop_residues: 0,
-            long_loop_residues: 0,
-            loop_segments: 0,
-            max_loop_len: 0,
-            helix_segments: 0,
-            strand_segments: 0,
-            max_helix_len: 0,
-            max_strand_len: 0,
-            helix_loop_helix: 0,
-            loop_fraction: 0.0,
-        };
-        return Ok((stats, None, vec![0u8; n]));
+) -> Option<String> {
+    if stats.loop_fraction > max_loop_fraction {
+        Some("loop_fraction_high".to_string())
+    } else if stats.helix_segments == 0 && stats.strand_segments == 0 {
+        Some("no_secondary_structure".to_string())
+    } else if stats.helix_loop_helix < min_hlh {
+        Some("no_helix_loop_helix".to_string())
+    } else {
+        None
     }
+}
 
-    let labels = compute_secondary_labels(protein, mask);
-
+/// Shared core: scan `labels` for contiguous SS segments and aggregate stats.
+/// Both `compute_secondary_stats_from_labels` and
+/// `compute_secondary_stats_with_labels` previously contained identical copies
+/// of this ~100-line scanner; it lives here once.
+fn secondary_stats_core(
+    protein: &crate::core::Protein,
+    mask: &[u8],
+    labels: &[u8],
+    min_helix_len: usize,
+    min_strand_len: usize,
+    long_loop_min_len: usize,
+) -> (Stage2SecondaryStats, ()) {
+    let n = protein.n_res;
     let mut helix_segments = 0usize;
     let mut strand_segments = 0usize;
     let mut helix_residues = 0usize;
@@ -369,38 +280,61 @@ pub(crate) fn compute_secondary_stats_with_labels(
         0.0
     };
 
-    let helix_loop_helix =
-        count_helix_loop_helix(labels.as_slice(), mask, protein.chain_id.as_slice());
+    let helix_loop_helix = count_helix_loop_helix(labels, mask, protein.chain_id.as_slice());
 
-    let stats = Stage2SecondaryStats {
-        helix_residues,
-        strand_residues,
-        loop_residues,
-        short_loop_residues,
-        long_loop_residues,
-        loop_segments,
-        max_loop_len,
-        helix_segments,
-        strand_segments,
-        max_helix_len,
-        max_strand_len,
-        helix_loop_helix,
-        loop_fraction,
-    };
+    (
+        Stage2SecondaryStats {
+            helix_residues,
+            strand_residues,
+            loop_residues,
+            short_loop_residues,
+            long_loop_residues,
+            loop_segments,
+            max_loop_len,
+            helix_segments,
+            strand_segments,
+            max_helix_len,
+            max_strand_len,
+            helix_loop_helix,
+            loop_fraction,
+        },
+        (),
+    )
+}
 
-    let mut reject_reason = None;
-    if loop_fraction > max_loop_fraction {
-        reject_reason = Some("loop_fraction_high".to_string());
-    } else if helix_segments == 0 && strand_segments == 0 {
-        reject_reason = Some("no_secondary_structure".to_string());
-    } else if helix_loop_helix < min_hlh {
-        reject_reason = Some("no_helix_loop_helix".to_string());
+/// Compute SS labels from CA geometry, then aggregate stats. Delegates to
+/// `secondary_stats_core` to share the segment-scanning loop with the
+/// `*_from_labels` variant.
+pub(crate) fn compute_secondary_stats_with_labels(
+    protein: &crate::core::Protein,
+    mask: &[u8],
+    min_helix_len: usize,
+    min_strand_len: usize,
+    max_loop_fraction: f32,
+    min_hlh: usize,
+    long_loop_min_len: usize,
+) -> Result<(Stage2SecondaryStats, Option<String>, Vec<u8>)> {
+    let n = protein.n_res;
+    if n < 4 || mask.len() != n {
+        return Ok((empty_secondary_stats(), None, vec![0u8; n]));
     }
-
-    Ok((stats, reject_reason, labels))
+    let labels = compute_secondary_labels(protein, mask);
+    let (stats, _) = secondary_stats_core(
+        protein,
+        mask,
+        &labels,
+        min_helix_len,
+        min_strand_len,
+        long_loop_min_len,
+    );
+    let reject = classify_reject(&stats, max_loop_fraction, min_hlh);
+    Ok((stats, reject, labels))
 }
 
 pub(crate) fn compute_secondary_labels(protein: &crate::core::Protein, mask: &[u8]) -> Vec<u8> {
+    if std::env::var("KIRA_DSSP").is_ok() {
+        return dssp::compute_dssp_labels(protein, mask);
+    }
     let n = protein.n_res;
     let mut labels = vec![0u8; n];
     if n < 4 || mask.len() != n {

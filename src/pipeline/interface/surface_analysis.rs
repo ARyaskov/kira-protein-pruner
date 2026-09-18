@@ -3,6 +3,7 @@ use rayon::prelude::*;
 use serde::Serialize;
 use std::path::PathBuf;
 
+use crate::core::cell_list::CellList;
 use crate::core::{Batch, RunReport, Stage};
 use crate::pipeline::interface::{InterfaceConfig, InterfaceReport, run_interface_stage};
 
@@ -71,7 +72,7 @@ impl Stage for Stage3Interface {
         }
 
         let cfg = self.interface_cfg.as_ref();
-        let graphs: Vec<&Vec<Vec<usize>>> = batch
+        let graphs: Vec<&crate::core::contact_graph::ContactGraph> = batch
             .contact_graph_chain
             .iter()
             .map(|g| g.as_ref().expect("populated above"))
@@ -85,7 +86,7 @@ impl Stage for Stage3Interface {
                 compute_interface_stats_with_graph(
                     protein,
                     mask,
-                    Some(graph.as_slice()),
+                    Some(graph),
                     cfg,
                 )
             })
@@ -108,7 +109,7 @@ pub(crate) fn compute_interface_stats(
 pub(crate) fn compute_interface_stats_with_graph(
     protein: &crate::core::Protein,
     mask: &[u8],
-    graph: Option<&[Vec<usize>]>,
+    graph: Option<&crate::core::contact_graph::ContactGraph>,
     interface_cfg: Option<&InterfaceConfig>,
 ) -> Result<Stage3InterfaceStats> {
     if mask.len() != protein.n_res {
@@ -128,35 +129,31 @@ pub(crate) fn compute_interface_stats_with_graph(
         });
     }
 
-    let emit_stats = std::env::var("KIRA_PROTEIN_PRUNER_STATS").is_ok();
+    let emit_stats = crate::core::stats::enabled();
 
-    let mut graph_storage: Option<Vec<Vec<usize>>> = None;
+    let graph_storage;
     let contact_graph = if let Some(graph) = graph {
         graph
     } else {
         let start = std::time::Instant::now();
-        graph_storage = Some(crate::core::contact_graph::build_contact_graph(
-            protein,
-            mask,
-            CONTACT_CUTOFF,
-        ));
+        graph_storage = crate::core::contact_graph::build_contact_graph(protein, mask, CONTACT_CUTOFF);
         if emit_stats {
             eprintln!(
                 "stage3_0_interface: contact_graph {:.3} ms",
                 start.elapsed().as_secs_f64() * 1000.0
             );
         }
-        graph_storage.as_deref().unwrap()
+        &graph_storage
     };
 
-    let grid_start = std::time::Instant::now();
-    let grid = SpatialGrid::new(protein, mask, SURFACE_NEIGHBOR_DIST);
-    if emit_stats {
-        eprintln!(
-            "stage3_0_interface: surface_grid {:.3} ms",
-            grid_start.elapsed().as_secs_f64() * 1000.0
-        );
-    }
+    let grid = CellList::build(
+        &protein.ca_x,
+        &protein.ca_y,
+        &protein.ca_z,
+        |i| mask[i] == 0,
+        SURFACE_NEIGHBOR_DIST,
+    );
+    let grid_chains: Vec<u8> = grid.idx.iter().map(|&j| protein.chain_id[j as usize]).collect();
 
     let mut surface = vec![false; n];
     let mut surface_indices = Vec::new();
@@ -164,8 +161,16 @@ pub(crate) fn compute_interface_stats_with_graph(
         if mask[i] != 0 {
             continue;
         }
-        let contact_count = contact_graph[i].len();
-        let nearest = grid.nearest_neighbor_dist(protein, mask, i, SURFACE_NEIGHBOR_DIST);
+        let contact_count = contact_graph.degree(i);
+        // Closest same-chain CA within the search distance, or the search
+        // distance itself when there is none.
+        let mut min_dist2 = SURFACE_NEIGHBOR_DIST * SURFACE_NEIGHBOR_DIST;
+        grid.for_each_candidate(protein.ca_x[i], protein.ca_y[i], protein.ca_z[i], |p, d2| {
+            if grid.idx[p] as usize != i && grid_chains[p] == protein.chain_id[i] && d2 < min_dist2 {
+                min_dist2 = d2;
+            }
+        });
+        let nearest = min_dist2.sqrt();
         if contact_count <= SURFACE_CONTACT_MAX || nearest > SURFACE_NEIGHBOR_DIST {
             surface[i] = true;
             surface_indices.push(i);
@@ -175,14 +180,14 @@ pub(crate) fn compute_interface_stats_with_graph(
     let surface_residue_count = surface_indices.len();
     let surface_fraction = surface_residue_count as f32 / valid_count as f32;
 
-    let patch_start = std::time::Instant::now();
-    let patch_grid = SpatialGrid::new_surface(protein, &surface_indices, PATCH_CONTACT_CUTOFF);
-    if emit_stats {
-        eprintln!(
-            "stage3_0_interface: patch_grid {:.3} ms",
-            patch_start.elapsed().as_secs_f64() * 1000.0
-        );
-    }
+    let patch_grid = CellList::build(
+        &protein.ca_x,
+        &protein.ca_y,
+        &protein.ca_z,
+        |i| surface[i],
+        PATCH_CONTACT_CUTOFF,
+    );
+    let patch_cutoff2 = PATCH_CONTACT_CUTOFF * PATCH_CONTACT_CUTOFF;
 
     let mut visited = vec![false; n];
     let mut interface_patches = Vec::new();
@@ -195,12 +200,18 @@ pub(crate) fn compute_interface_stats_with_graph(
         let mut nodes = Vec::new();
         while let Some(node) = stack.pop() {
             nodes.push(node);
-            for nbr in patch_grid.neighbors_within(protein, node, PATCH_CONTACT_CUTOFF) {
-                if surface[nbr] && !visited[nbr] {
-                    visited[nbr] = true;
-                    stack.push(nbr);
-                }
-            }
+            patch_grid.for_each_candidate(
+                protein.ca_x[node],
+                protein.ca_y[node],
+                protein.ca_z[node],
+                |p, d2| {
+                    let nbr = patch_grid.idx[p] as usize;
+                    if nbr != node && d2 <= patch_cutoff2 && surface[nbr] && !visited[nbr] {
+                        visited[nbr] = true;
+                        stack.push(nbr);
+                    }
+                },
+            );
         }
         if nodes.len() >= MIN_PATCH_RESIDUES {
             let centroid = centroid_coords(protein, &nodes);
@@ -237,125 +248,4 @@ fn centroid_coords(protein: &crate::core::Protein, nodes: &[usize]) -> [f32; 3] 
     }
     let inv = 1.0f32 / nodes.len().max(1) as f32;
     [sum_x * inv, sum_y * inv, sum_z * inv]
-}
-
-struct SpatialGrid {
-    cell_size: f32,
-    cells: rustc_hash::FxHashMap<(i32, i32, i32), Vec<usize>>,
-}
-
-impl SpatialGrid {
-    fn new(protein: &crate::core::Protein, mask: &[u8], cell_size: f32) -> Self {
-        let mut cells: rustc_hash::FxHashMap<(i32, i32, i32), Vec<usize>> =
-            rustc_hash::FxHashMap::default();
-        for i in 0..protein.n_res {
-            if mask[i] != 0 {
-                continue;
-            }
-            let key = cell_key(protein.ca_x[i], protein.ca_y[i], protein.ca_z[i], cell_size);
-            cells.entry(key).or_default().push(i);
-        }
-        Self { cell_size, cells }
-    }
-
-    fn new_surface(protein: &crate::core::Protein, surface: &[usize], cell_size: f32) -> Self {
-        let mut cells: rustc_hash::FxHashMap<(i32, i32, i32), Vec<usize>> =
-            rustc_hash::FxHashMap::default();
-        for &i in surface {
-            let key = cell_key(protein.ca_x[i], protein.ca_y[i], protein.ca_z[i], cell_size);
-            cells.entry(key).or_default().push(i);
-        }
-        Self { cell_size, cells }
-    }
-
-    fn nearest_neighbor_dist(
-        &self,
-        protein: &crate::core::Protein,
-        mask: &[u8],
-        idx: usize,
-        max_dist: f32,
-    ) -> f32 {
-        let mut min_dist2 = max_dist * max_dist;
-        let base = cell_key(
-            protein.ca_x[idx],
-            protein.ca_y[idx],
-            protein.ca_z[idx],
-            self.cell_size,
-        );
-        let chain_id = protein.chain_id[idx];
-        for (dx, dy, dz) in neighbor_cells() {
-            let key = (base.0 + dx, base.1 + dy, base.2 + dz);
-            if let Some(indices) = self.cells.get(&key) {
-                for &j in indices {
-                    if j == idx || mask[j] != 0 || protein.chain_id[j] != chain_id {
-                        continue;
-                    }
-                    let dx = protein.ca_x[j] - protein.ca_x[idx];
-                    let dy = protein.ca_y[j] - protein.ca_y[idx];
-                    let dz = protein.ca_z[j] - protein.ca_z[idx];
-                    let dist2 = dx * dx + dy * dy + dz * dz;
-                    if dist2 < min_dist2 {
-                        min_dist2 = dist2;
-                    }
-                }
-            }
-        }
-        min_dist2.sqrt()
-    }
-
-    fn neighbors_within(
-        &self,
-        protein: &crate::core::Protein,
-        idx: usize,
-        cutoff: f32,
-    ) -> Vec<usize> {
-        let cutoff2 = cutoff * cutoff;
-        let base = cell_key(
-            protein.ca_x[idx],
-            protein.ca_y[idx],
-            protein.ca_z[idx],
-            self.cell_size,
-        );
-        let mut out = Vec::new();
-        for (dx, dy, dz) in neighbor_cells() {
-            let key = (base.0 + dx, base.1 + dy, base.2 + dz);
-            if let Some(indices) = self.cells.get(&key) {
-                for &j in indices {
-                    if j == idx {
-                        continue;
-                    }
-                    let dx = protein.ca_x[j] - protein.ca_x[idx];
-                    let dy = protein.ca_y[j] - protein.ca_y[idx];
-                    let dz = protein.ca_z[j] - protein.ca_z[idx];
-                    let dist2 = dx * dx + dy * dy + dz * dz;
-                    if dist2 <= cutoff2 {
-                        out.push(j);
-                    }
-                }
-            }
-        }
-        out
-    }
-}
-
-fn cell_key(x: f32, y: f32, z: f32, cell: f32) -> (i32, i32, i32) {
-    (
-        (x / cell).floor() as i32,
-        (y / cell).floor() as i32,
-        (z / cell).floor() as i32,
-    )
-}
-
-fn neighbor_cells() -> [(i32, i32, i32); 27] {
-    let mut cells = [(0, 0, 0); 27];
-    let mut idx = 0usize;
-    for dx in -1..=1 {
-        for dy in -1..=1 {
-            for dz in -1..=1 {
-                cells[idx] = (dx, dy, dz);
-                idx += 1;
-            }
-        }
-    }
-    cells
 }

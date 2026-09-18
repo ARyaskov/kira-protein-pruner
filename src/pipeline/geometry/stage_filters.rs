@@ -4,7 +4,7 @@ use serde::Serialize;
 use std::path::PathBuf;
 
 use crate::core::{Batch, RunReport, Stage};
-use crate::pipeline::geometry::{GeometryConfig, GeometryReport, run_geometry_stage};
+use crate::pipeline::geometry::{GeometryConfig, GeometryReport, run_geometry_stage_timed};
 
 #[derive(Debug, Serialize, Clone)]
 pub struct Stage1GeometryFiltersStats {
@@ -43,7 +43,7 @@ impl Stage for Stage1GeometryFilters {
             .proteins
             .par_iter()
             .zip(batch.bad_masks.par_iter())
-            .map(|(protein, mask)| run_geometry_stage(protein, mask, cfg))
+            .map(|(protein, mask)| run_geometry_stage_timed(protein, mask, cfg))
             .collect();
 
         for (idx, geom) in reports.into_iter().enumerate() {

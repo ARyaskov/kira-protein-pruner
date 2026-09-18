@@ -17,7 +17,20 @@ pub fn compute_secondary_composition(
     mask: &[u8],
     cfg: &StructureTopologyConfig,
 ) -> SecondaryCompositionReport {
-    let labels = crate::pipeline::secondary::compute_secondary_labels(protein, mask);
+    let assignment = crate::pipeline::secondary::assign_secondary(protein, mask);
+    compute_secondary_composition_with(protein, mask, &assignment, cfg)
+}
+
+/// Composition on a precomputed assignment. The protein is not needed once
+/// the labels exist; the parameter stays for symmetry with the continuity
+/// check and so callers can pass the same arguments to both.
+pub fn compute_secondary_composition_with(
+    _protein: &Protein,
+    mask: &[u8],
+    assignment: &crate::pipeline::secondary::SecondaryAssignment,
+    cfg: &StructureTopologyConfig,
+) -> SecondaryCompositionReport {
+    let labels = &assignment.labels;
     let mut helix = 0usize;
     let mut beta = 0usize;
     let mut coil = 0usize;

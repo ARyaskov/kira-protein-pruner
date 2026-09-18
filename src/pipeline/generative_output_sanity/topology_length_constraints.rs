@@ -56,7 +56,7 @@ pub fn compute_topology_length_constraints(
 fn count_components_without_sequential(
     protein: &Protein,
     mask: &[u8],
-    graph: &[Vec<usize>],
+    graph: &crate::core::contact_graph::ContactGraph,
 ) -> usize {
     let n = protein.n_res;
     let mut visited = vec![false; n];
@@ -69,7 +69,7 @@ fn count_components_without_sequential(
         let mut stack = vec![i];
         visited[i] = true;
         while let Some(node) = stack.pop() {
-            for &nbr in &graph[node] {
+            for nbr in graph.neighbors(node) {
                 if protein.chain_id[node] != protein.chain_id[nbr] {
                     continue;
                 }

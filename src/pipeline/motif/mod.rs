@@ -61,11 +61,17 @@ impl Stage for Stage3Motif {
 
         let min_helix = self.min_helix_len;
         let min_strand = self.min_strand_len;
+        let labels: Vec<Vec<u8>> = (0..batch.proteins.len())
+            .map(|idx| batch.ensure_secondary(idx).labels.clone())
+            .collect();
         let results: Vec<Result<Stage3MotifStats>> = batch
             .proteins
             .par_iter()
             .zip(batch.bad_masks.par_iter())
-            .map(|(protein, mask)| compute_motif_stats(protein, mask, min_helix, min_strand))
+            .zip(labels.par_iter())
+            .map(|((protein, mask), l)| {
+                compute_motif_stats(protein, mask, Some(l), min_helix, min_strand)
+            })
             .collect();
         for (idx, stats) in results.into_iter().enumerate() {
             report.entries[idx].stage3_3 = Some(stats?);
@@ -78,24 +84,35 @@ impl Stage for Stage3Motif {
 pub(crate) fn compute_motif_stats(
     protein: &crate::core::Protein,
     mask: &[u8],
+    // Precomputed secondary-structure labels for this protein and mask.
+    // `None` recomputes them; the stage passes the batch's cached
+    // assignment so DSSP runs once per input rather than once per stage.
+    labels: Option<&[u8]>,
     min_helix_len: usize,
     min_strand_len: usize,
 ) -> Result<Stage3MotifStats> {
     if mask.len() != protein.n_res {
         return Err(anyhow!("bad mask length mismatch"));
     }
-    let labels = crate::pipeline::secondary::compute_secondary_labels(protein, mask);
+    let owned;
+    let labels: &[u8] = match labels {
+        Some(l) if l.len() == protein.n_res => l,
+        _ => {
+            owned = crate::pipeline::secondary::compute_secondary_labels(protein, mask);
+            &owned
+        }
+    };
     let effective = crate::pipeline::secondary::apply_secondary_thresholds(
         protein,
         mask,
-        &labels,
+        labels,
         min_helix_len,
         min_strand_len,
     );
     let loops = crate::pipeline::secondary::collect_loop_segments_with_thresholds(
         protein,
         mask,
-        &labels,
+        labels,
         min_helix_len,
         min_strand_len,
     );

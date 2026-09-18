@@ -22,10 +22,25 @@ pub struct StructureTopologyConfig {
     pub beta_max: f32,
     pub coil_min: f32,
     pub coil_max: f32,
+    /// Shortest α-helix run accepted. DSSP marks four residues per pair of
+    /// consecutive 4-turns, so an H run can never be shorter than 4 unless
+    /// a mask or chain break cut it.
     pub helix_min_len: usize,
+    /// Shortest extended-strand run accepted. A DSSP ladder needs two
+    /// bridges, so E runs of two residues are the shortest possible and are
+    /// common: 24 of the spike trimer's depositor-annotated strands are two
+    /// residues long. Isolated bridges are `B`, never `E`, and are not
+    /// subject to this gate.
     pub sheet_min_len: usize,
+    /// Prefactor of the folded-state scaling law `Rg = a·N^b`. Default from
+    /// `core::gyration`, calibrated so lysozyme lands on ratio 1.00.
     pub rg_a: f32,
+    /// Exponent of the scaling law.
     pub rg_b: f32,
+    /// Chains shorter than this are excluded from the gate: the scaling law
+    /// says nothing about a 12-residue tail, and one such chain would
+    /// otherwise decide the verdict for a whole assembly.
+    pub rg_min_chain_residues: usize,
     pub rg_min_ratio: f32,
     pub rg_max_ratio: f32,
     pub contact_cutoff: f32,
@@ -50,11 +65,16 @@ impl Default for StructureTopologyConfig {
             coil_min: 0.05,
             coil_max: 0.70,
             helix_min_len: 4,
-            sheet_min_len: 3,
-            rg_a: 2.0,
-            rg_b: 0.333,
+            sheet_min_len: 2,
+            rg_a: crate::core::gyration::RG_PREFACTOR,
+            rg_b: crate::core::gyration::RG_EXPONENT,
+            rg_min_chain_residues: 30,
             rg_min_ratio: 0.7,
-            rg_max_ratio: 1.4,
+            // Measured ratios: lysozyme 0.99, spike protomer 1.52. An
+            // elongated but well-formed chain must not be rejected on
+            // compactness alone, so the ceiling sits above it and
+            // asphericity is reported for telling the two cases apart.
+            rg_max_ratio: 1.8,
             contact_cutoff: 8.0,
             long_range_sep: 12,
             min_long_range_per_residue: 0.5,
@@ -80,24 +100,50 @@ pub struct StructureTopologyReport {
 pub fn run_structure_topology_stage_with_graph(
     protein: &Protein,
     mask: &[u8],
-    graph: &[Vec<usize>],
+    graph: &crate::core::contact_graph::ContactGraph,
+    cfg: &StructureTopologyConfig,
+) -> StructureTopologyReport {
+    run_structure_topology_stage_with(protein, mask, graph, None, cfg)
+}
+
+/// As above, with a precomputed secondary-structure assignment.
+pub fn run_structure_topology_stage_with(
+    protein: &Protein,
+    mask: &[u8],
+    graph: &crate::core::contact_graph::ContactGraph,
+    supplied: Option<&crate::pipeline::secondary::SecondaryAssignment>,
     cfg: &StructureTopologyConfig,
 ) -> StructureTopologyReport {
     let mut report = StructureTopologyReport::default();
     let mut passes = true;
     let mut reject_reasons = Vec::new();
 
-    if cfg.enable_secondary_composition {
-        let comp =
-            secondary_structure_composition::compute_secondary_composition(protein, mask, cfg);
+    // One assignment for both secondary-structure checks, supplied by the
+    // caller when the batch already has it.
+    let computed;
+    let assignment = match supplied {
+        Some(a) => Some(a),
+        None if cfg.enable_secondary_composition || cfg.enable_secondary_continuity => {
+            computed = crate::pipeline::secondary::assign_secondary(protein, mask);
+            Some(&computed)
+        }
+        None => None,
+    };
+
+    if let (true, Some(assignment)) = (cfg.enable_secondary_composition, assignment) {
+        let comp = secondary_structure_composition::compute_secondary_composition_with(
+            protein, mask, assignment, cfg,
+        );
         if let Some(reason) = &comp.reject_reason {
             passes = false;
             reject_reasons.push(reason.clone());
         }
         report.secondary_composition = Some(comp);
     }
-    if cfg.enable_secondary_continuity {
-        let cont = secondary_structure_continuity::compute_secondary_continuity(protein, mask, cfg);
+    if let (true, Some(assignment)) = (cfg.enable_secondary_continuity, assignment) {
+        let cont = secondary_structure_continuity::compute_secondary_continuity_with(
+            protein, mask, assignment, cfg,
+        );
         if let Some(reason) = &cont.reject_reason {
             passes = false;
             reject_reasons.push(reason.clone());

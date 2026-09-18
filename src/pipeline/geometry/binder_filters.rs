@@ -191,6 +191,7 @@ pub fn compute_terminal_tails(
     }
 
     let chain_starts = chain_boundaries(protein);
+    let plddt = protein.plddt_slice();
     let mut max_n_tail = 0usize;
     let mut max_c_tail = 0usize;
     let mut max_n_low = 0usize;
@@ -220,7 +221,7 @@ pub fn compute_terminal_tails(
         let mut n_low = 0usize;
         let mut idx = *start;
         while idx < *end {
-            let v = protein.plddt.get(idx).copied().unwrap_or(f32::NAN);
+            let v = plddt.and_then(|p| p.get(idx)).copied().unwrap_or(f32::NAN);
             if v.is_finite() && v < cfg.low_plddt_threshold {
                 n_low += 1;
                 idx += 1;
@@ -234,7 +235,7 @@ pub fn compute_terminal_tails(
         let mut c_low = 0usize;
         let mut idx = end - 1;
         loop {
-            let v = protein.plddt.get(idx).copied().unwrap_or(f32::NAN);
+            let v = plddt.and_then(|p| p.get(idx)).copied().unwrap_or(f32::NAN);
             if v.is_finite() && v < cfg.low_plddt_threshold {
                 c_low += 1;
             } else {
@@ -696,6 +697,11 @@ pub struct BinderFiltersReport {
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct BinderFiltersConfig {
+    /// Run these filters at all. They encode *design* liabilities, not
+    /// structural correctness: a natural enzyme legitimately has a long
+    /// terminal tail and hydrophobic stretches, and calling those defects
+    /// is a category error. Off unless a `--design-mode` is given.
+    pub enable: bool,
     pub cysteine: CysteineConfig,
     pub terminal_tail: TerminalTailConfig,
     pub buried_charges: BuriedChargesConfig,
@@ -712,6 +718,11 @@ pub fn run_binder_filters(
     let mut report = BinderFiltersReport::default();
     let mut passes = true;
     let mut reasons = Vec::new();
+
+    if !cfg.enable {
+        report.passes_thresholds = true;
+        return report;
+    }
 
     if cfg.cysteine.enable {
         let r = compute_cysteine_liability(protein, mask, &cfg.cysteine);

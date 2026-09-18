@@ -18,12 +18,13 @@ pub fn compute_packing_density(
 ) -> PackingDensityReport {
     let mut total = 0usize;
     let mut low_density = 0usize;
+    let counts = crate::core::neighbors::ca_neighbor_counts(protein, mask, 10.0, true);
     for i in 0..protein.n_res {
         if mask.get(i).copied().unwrap_or(1) != 0 {
             continue;
         }
         total += 1;
-        let neighbors = local_contacts(protein, mask, i, 10.0);
+        let neighbors = counts[i] as usize;
         if neighbors < 6 {
             low_density += 1;
         }
@@ -45,6 +46,3 @@ pub fn compute_packing_density(
     }
 }
 
-fn local_contacts(protein: &Protein, mask: &[u8], idx: usize, radius: f32) -> usize {
-    crate::core::simd::local_contacts::count_local_contacts_same_chain(protein, mask, idx, radius)
-}

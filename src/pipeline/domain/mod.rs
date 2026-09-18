@@ -16,8 +16,15 @@ pub enum DomainClass {
 
 #[derive(Debug, Serialize, Clone)]
 pub struct DomainSpan {
-    #[serde(rename = "chain", serialize_with = "serialize_chain_id")]
+    /// Internal dense chain index; not part of the report.
+    #[serde(skip)]
     pub chain_id: u8,
+    /// Author chain label as written in the input (`A`, `H`, `AB` …).
+    pub chain: String,
+    /// Author residue number of the first residue, insertion code included.
+    pub auth_start: String,
+    /// Author residue number of the last residue, insertion code included.
+    pub auth_end: String,
     pub start_res: usize,
     pub end_res: usize,
     pub residue_count: usize,
@@ -94,27 +101,13 @@ impl Stage for Stage2Domain {
     }
 }
 
-/// Legacy entry point — builds the contact graph itself.
-pub(crate) fn compute_domain_stats(
-    protein: &crate::core::Protein,
-    mask: &[u8],
-    min_domain_residues: usize,
-    min_density: f32,
-) -> Result<Stage2DomainStats> {
-    if mask.len() != protein.n_res {
-        return Err(anyhow!("bad mask length mismatch"));
-    }
-    let graph = crate::core::contact_graph::build_contact_graph(protein, mask, CONTACT_CUTOFF);
-    compute_domain_stats_with_graph(protein, mask, &graph, min_domain_residues, min_density)
-}
-
 /// Preferred entry point: accepts a pre-built contact graph, eliminating
 /// the O(N²) re-build that previously ran in every consumer of the same
 /// 8-Å graph.
 pub(crate) fn compute_domain_stats_with_graph(
     protein: &crate::core::Protein,
     mask: &[u8],
-    graph: &[Vec<usize>],
+    graph: &crate::core::contact_graph::ContactGraph,
     min_domain_residues: usize,
     min_density: f32,
 ) -> Result<Stage2DomainStats> {
@@ -138,7 +131,7 @@ pub(crate) fn compute_domain_stats_with_graph(
             let mut nodes = Vec::new();
             while let Some(node) = stack.pop() {
                 nodes.push(node);
-                for &nbr in &graph[node] {
+                for nbr in graph.neighbors(node) {
                     if !visited[nbr] && mask[nbr] == 0 {
                         visited[nbr] = true;
                         stack.push(nbr);
@@ -148,13 +141,16 @@ pub(crate) fn compute_domain_stats_with_graph(
 
             let residue_count = nodes.len();
             if residue_count >= min_domain_residues {
-                let density = component_density(&graph, &nodes);
+                let density = component_density(graph, &nodes);
                 if density >= min_density {
                     let (min_idx, max_idx) = min_max(&nodes);
                     let start_res = min_idx - *start;
                     let end_res = max_idx - *start;
                     domains.push(DomainSpan {
                         chain_id: *chain_id,
+                        chain: protein.chain_label_of(*chain_id),
+                        auth_start: protein.auth_residue(min_idx),
+                        auth_end: protein.auth_residue(max_idx),
                         start_res,
                         end_res,
                         residue_count,
@@ -179,17 +175,17 @@ pub(crate) fn compute_domain_stats_with_graph(
     })
 }
 
-fn component_density(graph: &[Vec<usize>], nodes: &[usize]) -> f32 {
+fn component_density(graph: &crate::core::contact_graph::ContactGraph, nodes: &[usize]) -> f32 {
     if nodes.len() < 2 {
         return 0.0;
     }
-    let mut in_comp = vec![false; graph.len()];
+    let mut in_comp = vec![false; graph.n_res()];
     for &idx in nodes {
         in_comp[idx] = true;
     }
     let mut edges = 0usize;
     for &i in nodes {
-        for &j in &graph[i] {
+        for j in graph.neighbors(i) {
             if j > i && in_comp[j] {
                 edges += 1;
             }
@@ -226,13 +222,4 @@ fn chain_ranges(protein: &crate::core::Protein) -> Vec<(u8, usize, usize)> {
         start = end;
     }
     ranges
-}
-
-fn serialize_chain_id<S>(chain_id: &u8, serializer: S) -> Result<S::Ok, S::Error>
-where
-    S: serde::Serializer,
-{
-    let c = *chain_id as char;
-    let s = c.to_string();
-    serializer.serialize_str(&s)
 }

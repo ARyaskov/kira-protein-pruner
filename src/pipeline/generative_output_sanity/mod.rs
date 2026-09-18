@@ -113,9 +113,13 @@ pub fn run_generative_output_sanity(
     report.hydrophobic_patches = Some(patches);
 
     if let Some(constraints) = constraints {
+        // Only reached with `--generative-constraints-json`; the labels are
+        // recomputed here rather than threaded from the batch cache, since
+        // this branch is off the default path.
         let secondary = secondary_structure_consistency::compute_secondary_structure_consistency(
             protein,
             mask,
+            None,
             constraints,
             cfg,
         );

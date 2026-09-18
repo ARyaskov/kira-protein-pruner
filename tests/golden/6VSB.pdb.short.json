@@ -1,0 +1,30 @@
+{
+  "chains": 3,
+  "fragment_count": 3,
+  "input": "6VSB.pdb",
+  "largest_component_fraction": 1.0,
+  "length": 2905,
+  "recommended_action": "salvage",
+  "reject_reasons": [
+    "geometry:clashes"
+  ],
+  "rg_ratio": 1.5211636,
+  "salvage": {
+    "best": {
+      "designable": false,
+      "fragment_count": 1,
+      "length": 973,
+      "rg_ratio": 1.4483899
+    },
+    "count": 3
+  },
+  "schema_version": 1,
+  "severe_clashes": 4,
+  "ss": {
+    "alpha": 0.2302926,
+    "beta": 0.29053357,
+    "coil": 0.47917384
+  },
+  "unsatisfied_polar": 805,
+  "verdict": "STABILIZABLE"
+}

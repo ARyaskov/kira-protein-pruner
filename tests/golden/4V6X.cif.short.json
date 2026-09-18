@@ -1,0 +1,33 @@
+{
+  "chains": 84,
+  "fragment_count": 132,
+  "input": "4V6X.cif",
+  "largest_component_fraction": 0.41,
+  "length": 13338,
+  "recommended_action": "salvage",
+  "reject_reasons": [
+    "geometry:broken_bonds",
+    "charge:imbalanced",
+    "rg:too_large",
+    "topology:fragmented"
+  ],
+  "rg_ratio": 3.7109108,
+  "salvage": {
+    "best": {
+      "designable": false,
+      "fragment_count": 1,
+      "length": 405,
+      "rg_ratio": 1.6341537
+    },
+    "count": 3
+  },
+  "schema_version": 1,
+  "severe_clashes": 545,
+  "ss": {
+    "alpha": 0.3324933,
+    "beta": 0.17411226,
+    "coil": 0.49339443
+  },
+  "unsatisfied_polar": 2891,
+  "verdict": "STABILIZABLE"
+}

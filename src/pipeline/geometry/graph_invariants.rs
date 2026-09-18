@@ -75,7 +75,8 @@ pub fn compute(
         return GraphInvariantsReport::default();
     }
 
-    let adj = build_adjacency(protein, 8.0, 2);
+    let no_mask = vec![0u8; protein.n_res];
+    let adj = crate::core::neighbors::ca_adjacency(protein, &no_mask, 8.0, 2, true);
     let mut edges: Vec<(u32, u32)> = Vec::new();
     for (v, nbrs) in adj.iter().enumerate() {
         let vu = v as u32;
@@ -91,12 +92,16 @@ pub fn compute(
     let cycle_rank = edge_count as i64 - n as i64 + component_count as i64;
     let cycle_density = if n > 0 { cycle_rank as f32 / n as f32 } else { 0.0 };
 
-    let kc = centrality::compute(protein).k_core;
+    // k-core on the graph already in hand. This used to run the whole
+    // per-residue centrality suite — exact Brandes betweenness included,
+    // O(V·E) — to read one vector out of it: 1.5 s of the 1.7 s this filter
+    // took on the 80S ribosome.
+    let kc = centrality::k_core_decomposition(&adj);
     let max_k = kc.iter().copied().max().unwrap_or(0);
     let max_k_size = kc.iter().filter(|&&k| k == max_k).count();
 
     let mut is_core = vec![false; n];
-    let neighbours_10 = neighbours_10a(protein);
+    let neighbours_10 = crate::core::neighbors::ca_neighbor_counts(protein, &no_mask, 10.0, true);
     for i in 0..n {
         if neighbours_10[i] >= cfg.core_neighbor_threshold as u32 {
             is_core[i] = true;
@@ -138,34 +143,6 @@ pub fn compute(
 }
 
 
-fn build_adjacency(protein: &Protein, cutoff: f32, seq_gate: usize) -> Vec<Vec<u32>> {
-    let n = protein.n_res;
-    let mut adj: Vec<Vec<u32>> = vec![Vec::new(); n];
-    let cutoff2 = cutoff * cutoff;
-    for i in 0..n {
-        let ix = protein.ca_x[i];
-        let iy = protein.ca_y[i];
-        let iz = protein.ca_z[i];
-        let chain_i = protein.chain_id[i];
-        for j in (i + 1)..n {
-            if protein.chain_id[j] != chain_i {
-                continue;
-            }
-            if j - i <= seq_gate {
-                continue;
-            }
-            let dx = protein.ca_x[j] - ix;
-            let dy = protein.ca_y[j] - iy;
-            let dz = protein.ca_z[j] - iz;
-            if dx * dx + dy * dy + dz * dz <= cutoff2 {
-                adj[i].push(j as u32);
-                adj[j].push(i as u32);
-            }
-        }
-    }
-    adj
-}
-
 fn count_components(adj: &[Vec<u32>]) -> usize {
     let n = adj.len();
     let mut visited = vec![false; n];
@@ -187,30 +164,6 @@ fn count_components(adj: &[Vec<u32>]) -> usize {
         }
     }
     comps
-}
-
-fn neighbours_10a(protein: &Protein) -> Vec<u32> {
-    let n = protein.n_res;
-    let r2 = 10.0f32 * 10.0;
-    let mut out = vec![0u32; n];
-    for i in 0..n {
-        let ix = protein.ca_x[i];
-        let iy = protein.ca_y[i];
-        let iz = protein.ca_z[i];
-        let chain_i = protein.chain_id[i];
-        for j in 0..n {
-            if j == i || protein.chain_id[j] != chain_i {
-                continue;
-            }
-            let dx = protein.ca_x[j] - ix;
-            let dy = protein.ca_y[j] - iy;
-            let dz = protein.ca_z[j] - iz;
-            if dx * dx + dy * dy + dz * dz <= r2 {
-                out[i] += 1;
-            }
-        }
-    }
-    out
 }
 
 /// Power iteration on the *symmetric* normalised Laplacian

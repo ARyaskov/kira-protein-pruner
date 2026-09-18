@@ -97,7 +97,9 @@ fn aa_one_letter(code: &str) -> Option<u8> {
                 bytes[2].to_ascii_uppercase(),
             ]
         };
-        if let Some(idx) = three_letter_to_index(&upper3) {
+        if let Some(idx) = crate::core::residues::aa_index(std::str::from_utf8(&upper3).unwrap_or(""))
+            .filter(|&idx| idx < 20)
+        {
             return Some(idx);
         }
     }
@@ -130,33 +132,6 @@ fn one_letter_to_index(c: u8) -> Option<u8> {
         b'V' => Some(17),
         b'W' => Some(18),
         b'Y' => Some(19),
-        _ => None,
-    }
-}
-
-#[inline]
-fn three_letter_to_index(c: &[u8; 3]) -> Option<u8> {
-    match c {
-        b"ALA" => Some(0),
-        b"CYS" => Some(1),
-        b"ASP" => Some(2),
-        b"GLU" => Some(3),
-        b"PHE" => Some(4),
-        b"GLY" => Some(5),
-        b"HIS" => Some(6),
-        b"ILE" => Some(7),
-        b"LYS" => Some(8),
-        b"LEU" => Some(9),
-        b"MET" => Some(10),
-        b"ASN" => Some(11),
-        b"PRO" => Some(12),
-        b"GLN" => Some(13),
-        b"ARG" => Some(14),
-        b"SER" => Some(15),
-        b"THR" => Some(16),
-        b"VAL" => Some(17),
-        b"TRP" => Some(18),
-        b"TYR" => Some(19),
         _ => None,
     }
 }

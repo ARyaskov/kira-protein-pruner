@@ -6,8 +6,15 @@ use crate::core::{Batch, RunReport, Stage};
 
 #[derive(Debug, Serialize, Clone)]
 pub struct BadRegion {
-    #[serde(rename = "chain", serialize_with = "serialize_chain_id")]
+    /// Internal dense chain index; not part of the report.
+    #[serde(skip)]
     pub chain_id: u8,
+    /// Author chain label as written in the input (`A`, `H`, `AB` …).
+    pub chain: String,
+    /// Author residue number of the first residue, insertion code included.
+    pub auth_start: String,
+    /// Author residue number of the last residue, insertion code included.
+    pub auth_end: String,
     pub start_res: usize,
     pub end_res: usize,
     pub max_dev: f32,
@@ -68,6 +75,11 @@ impl Stage for Stage1BadRegions {
                     continue;
                 }
                 for (i, dist) in chain.distances.iter().enumerate() {
+                    // A long step across an unmodelled gap is not a defect of
+                    // the residues on either side, so it must not mask them.
+                    if !chain.sequential.get(i).copied().unwrap_or(true) {
+                        continue;
+                    }
                     if *dist < 3.0 || *dist > 4.6 {
                         let dev = (*dist - 3.8).abs();
                         let start: usize = i.saturating_sub(self.expand);
@@ -117,6 +129,9 @@ impl Stage for Stage1BadRegions {
                     }
                     regions.push(BadRegion {
                         chain_id: chain.chain_id,
+                        chain: protein.chain_label_of(chain.chain_id),
+                        auth_start: protein.auth_residue(chain.start + start_res),
+                        auth_end: protein.auth_residue(chain.start + end_res),
                         start_res,
                         end_res,
                         max_dev,
@@ -140,13 +155,4 @@ impl Stage for Stage1BadRegions {
 
         Ok(())
     }
-}
-
-fn serialize_chain_id<S>(chain_id: &u8, serializer: S) -> Result<S::Ok, S::Error>
-where
-    S: serde::Serializer,
-{
-    let c = *chain_id as char;
-    let s = c.to_string();
-    serializer.serialize_str(&s)
 }

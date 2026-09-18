@@ -7,7 +7,13 @@
 //! Fields:
 //!   * `protein_id`         — `pdb_stem` for the input file.
 //!   * `chain`              — bijective base-26 chain label ("A", "B", …).
-//!   * `residue_index`      — 1-based position in the protein.
+//!   * `residue_index`      — 1-based position in the protein (all chains
+//!                            concatenated). Stable but not joinable.
+//!   * `auth_seq`, `ins_code` — author residue number and insertion code
+//!                            from the input file; together with `chain`
+//!                            (the author chain label) this is the key that
+//!                            joins a row to PyMOL selections, UniProt or
+//!                            mutation tables.
 //!   * `aa`                 — one-letter amino acid (`X` for unknown).
 //!   * `plddt`              — per-residue pLDDT (or NaN).
 //!   * `phi`, `psi`, `omega` — backbone dihedrals in degrees.
@@ -25,7 +31,11 @@
 //!   * `is_surface`         — `neighbor_count_10a <= 10`.
 //!   * `local_contact_density` — `degree_8a / (length of local 5-window)`.
 //!   * `sap_value`          — Lauer 2012 SAP at this residue.
-//!   * `rama_zone`          — 0=favored, 1=allowed, 2=outlier.
+//!   * `rama_zone`          — 0=favored, 1=allowed, 2=outlier (MolProbity
+//!                            Top8000 contours, per residue class).
+//!   * `rama_score`         — the contour value itself (MolProbity's
+//!                            "Score" ÷ 100): continuous, 1.0 at the peak
+//!                            of the class's distribution, NaN if undefined.
 //!   * `ca_bond_outlier`    — `|d(CA_i, CA_{i+1}) - 3.8| > 0.5`, intra-chain.
 //!   * `omega_strained`     — `|ω - 180°|>30°` AND not cis-Pro.
 //!   * `is_hydrophobic`     — quick chemistry flag.
@@ -69,6 +79,10 @@ pub struct ResidueRow {
     pub protein_id: String,
     pub chain: String,
     pub residue_index: u32,
+    /// Author residue number (`auth_seq_id` / PDB `resSeq`).
+    pub auth_seq: i32,
+    /// Insertion code, or `-` when blank (TSV-safe placeholder).
+    pub ins_code: char,
     pub aa: &'static str,
     pub plddt: f32,
     pub phi: f32,
@@ -85,6 +99,9 @@ pub struct ResidueRow {
     pub local_contact_density: f32,
     pub sap_value: f32,
     pub rama_zone: u8,
+    /// Ramachandran contour value (MolProbity score ÷ 100); NaN if φ/ψ are
+    /// undefined for this residue.
+    pub rama_score: f32,
     pub ca_bond_outlier: bool,
     pub omega_strained: bool,
     pub is_hydrophobic: bool,
@@ -147,8 +164,10 @@ pub fn compute_with_options(
     let mut rows = Vec::with_capacity(n);
 
     let mask = vec![0u8; n];
+    let plddt = protein.plddt_slice();
     let ss = secondary::compute_secondary_labels(protein, &mask);
-    let (phis, psis, omegas, rama_zones) = compute_backbone_dihedrals_and_rama(protein);
+    let (phis, psis, omegas, rama_zones, rama_scores) =
+        compute_backbone_dihedrals_and_rama(protein);
     let sap = compute_per_residue_sap(protein);
     let degree_8 = ca_degree(protein, 8.0, true);
     let n10 = ca_degree(protein, 10.0, false);
@@ -185,10 +204,12 @@ pub fn compute_with_options(
         };
         rows.push(ResidueRow {
             protein_id: protein_id.to_string(),
-            chain: Protein::chain_label(protein.chain_id.get(i).copied().unwrap_or(0)),
+            chain: protein.auth_chain(i),
             residue_index: (i as u32) + 1,
+            auth_seq: protein.auth_seq(i),
+            ins_code: protein.ins_code_of(i).unwrap_or('-'),
             aa,
-            plddt: protein.plddt.get(i).copied().unwrap_or(f32::NAN),
+            plddt: plddt.and_then(|p| p.get(i)).copied().unwrap_or(f32::NAN),
             phi: phis[i],
             psi: psis[i],
             omega: omegas[i],
@@ -203,6 +224,7 @@ pub fn compute_with_options(
             local_contact_density: local_density,
             sap_value: sap.get(i).copied().unwrap_or(0.0),
             rama_zone: rama_zones[i],
+            rama_score: rama_scores[i],
             ca_bond_outlier: ca_outliers[i],
             omega_strained,
             is_hydrophobic: is_hydrophobic(protein.aa.get(i).copied().unwrap_or(20)),
@@ -229,7 +251,7 @@ pub fn compute_with_options(
                     .get(i)
                     .copied()
                     .unwrap_or(centrality::LocationType::Other),
-                protein.plddt.get(i).copied().unwrap_or(f32::NAN),
+                plddt.and_then(|p| p.get(i)).copied().unwrap_or(f32::NAN),
                 cent.is_metal_anchor.get(i).copied().unwrap_or(false),
             )
             .as_str(),
@@ -261,10 +283,10 @@ pub fn write_tsv(path: &Path, rows: &[ResidueRow], emit_header: bool) -> Result<
     if emit_header {
         writeln!(
             f,
-            "protein_id\tchain\tresidue_index\taa\tplddt\tphi\tpsi\tomega\tss_label\t\
+            "protein_id\tchain\tresidue_index\tauth_seq\tins_code\taa\tplddt\tphi\tpsi\tomega\tss_label\t\
              degree_8a\tneighbor_count_10a\tcb_neighbor_count_8a\t\
              hydrophobic_neighbor_count\tcharged_neighbor_count\t\
-             is_core\tis_surface\tlocal_contact_density\tsap_value\trama_zone\t\
+             is_core\tis_surface\tlocal_contact_density\tsap_value\trama_zone\trama_score\t\
              ca_bond_outlier\tomega_strained\tis_hydrophobic\tis_charged\t\
              betweenness\tk_core\tcycle_participation\ttls\ttls_label\tctls\tlocation_type\t\
              position_risk_tier\tis_aromatic_anchor\tbetw_pct\tis_metal_anchor"
@@ -273,10 +295,12 @@ pub fn write_tsv(path: &Path, rows: &[ResidueRow], emit_header: bool) -> Result<
     for r in rows {
         writeln!(
             f,
-            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.6}\t{}\t{}\t{:.4}\t{}\t{}\t{}\t{}\t{}\t{:.4}\t{}",
+            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.6}\t{}\t{}\t{:.4}\t{}\t{}\t{}\t{}\t{}\t{:.4}\t{}",
             r.protein_id,
             r.chain,
             r.residue_index,
+            r.auth_seq,
+            r.ins_code,
             r.aa,
             f32_or_nan(r.plddt),
             f32_or_nan(r.phi),
@@ -293,6 +317,7 @@ pub fn write_tsv(path: &Path, rows: &[ResidueRow], emit_header: bool) -> Result<
             r.local_contact_density,
             r.sap_value,
             r.rama_zone,
+            f32_or_nan(r.rama_score),
             r.ca_bond_outlier,
             r.omega_strained,
             r.is_hydrophobic,
@@ -447,15 +472,18 @@ fn ca_bond_outliers(protein: &Protein) -> Vec<bool> {
 
 fn compute_backbone_dihedrals_and_rama(
     protein: &Protein,
-) -> (Vec<f32>, Vec<f32>, Vec<f32>, Vec<u8>) {
+) -> (Vec<f32>, Vec<f32>, Vec<f32>, Vec<u8>, Vec<f32>) {
     let n = protein.n_res;
     let mut phis = vec![f32::NAN; n];
     let mut psis = vec![f32::NAN; n];
     let mut omegas = vec![f32::NAN; n];
     let mut zones = vec![0u8; n];
+    let mut scores = vec![f32::NAN; n];
 
     for i in 0..n {
-        if i + 1 < n && protein.chain_id[i] == protein.chain_id[i + 1] {
+        // ω, φ and ψ are only defined across real peptide bonds; a dihedral
+        // measured across an unmodelled gap is noise and stays NaN.
+        if protein.is_sequential(i) {
             if let Some(omega) = dihedral(
                 protein.ca_x[i], protein.ca_y[i], protein.ca_z[i],
                 protein.c_x[i], protein.c_y[i], protein.c_z[i],
@@ -468,8 +496,7 @@ fn compute_backbone_dihedrals_and_rama(
         if i == 0 || i + 1 >= n {
             continue;
         }
-        let chain_i = protein.chain_id[i];
-        if protein.chain_id[i - 1] != chain_i || protein.chain_id[i + 1] != chain_i {
+        if !protein.is_sequential(i - 1) || !protein.is_sequential(i) {
             continue;
         }
         if let Some(phi) = dihedral(
@@ -491,72 +518,36 @@ fn compute_backbone_dihedrals_and_rama(
         if phis[i].is_finite() && psis[i].is_finite() {
             let aa_i = protein.aa[i];
             let aa_next = protein.aa.get(i + 1).copied().unwrap_or(20);
-            zones[i] = ramachandran::classify_zone_public(phis[i], psis[i], aa_i, aa_next);
+            // ω of the peptide entering residue i was computed on the
+            // previous iteration; it decides cis- vs trans-proline.
+            let omega_prev = Some(omegas[i - 1]).filter(|o| o.is_finite());
+            zones[i] =
+                ramachandran::classify_zone_public(phis[i], psis[i], aa_i, aa_next, omega_prev);
+            scores[i] =
+                ramachandran::rama_score_public(phis[i], psis[i], aa_i, aa_next, omega_prev);
         }
     }
-    (phis, psis, omegas, zones)
+    (phis, psis, omegas, zones, scores)
 }
 
 fn compute_per_residue_sap(protein: &Protein) -> Vec<f32> {
     crate::pipeline::geometry::sap_score::compute_per_residue_sap(protein)
 }
 
+/// Twelve-scalar adapter onto the shared, sign-validated
+/// `core::geom::dihedral`.
+#[inline]
 fn dihedral(
     ax: f32, ay: f32, az: f32,
     bx: f32, by: f32, bz: f32,
     cx: f32, cy: f32, cz: f32,
     dx: f32, dy: f32, dz: f32,
 ) -> Option<f32> {
-    if ax.is_nan() || bx.is_nan() || cx.is_nan() || dx.is_nan() {
-        return None;
-    }
-    let b1 = [bx - ax, by - ay, bz - az];
-    let b2 = [cx - bx, cy - by, cz - bz];
-    let b3 = [dx - cx, dy - cy, dz - cz];
-    let n1 = cross(b1, b2);
-    let n2 = cross(b2, b3);
-    let n1_len = norm(n1);
-    let n2_len = norm(n2);
-    if n1_len == 0.0 || n2_len == 0.0 {
-        return None;
-    }
-    let n1n = [n1[0] / n1_len, n1[1] / n1_len, n1[2] / n1_len];
-    let n2n = [n2[0] / n2_len, n2[1] / n2_len, n2[2] / n2_len];
-    let b2u = unit(b2);
-    let m1 = cross(n1n, b2u);
-    let x = dot(n1n, n2n);
-    let y = dot(m1, n2n);
-    Some(y.atan2(x).to_degrees())
+    crate::core::geom::dihedral([ax, ay, az], [bx, by, bz], [cx, cy, cz], [dx, dy, dz])
 }
 
-#[inline]
-fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
 
-#[inline]
-fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
-}
 
-#[inline]
-fn norm(v: [f32; 3]) -> f32 {
-    (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt()
-}
-
-#[inline]
-fn unit(v: [f32; 3]) -> [f32; 3] {
-    let n = norm(v);
-    if n == 0.0 {
-        [0.0; 3]
-    } else {
-        [v[0] / n, v[1] / n, v[2] / n]
-    }
-}
 
 #[cfg(test)]
 mod tests;

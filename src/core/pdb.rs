@@ -6,6 +6,10 @@ use std::io::{BufRead, BufReader};
 use std::path::Path;
 
 use crate::core::Protein;
+use crate::core::confidence::{
+    BColumnKind, BColumnProbe, ConfidenceProvenance, ConfidenceSource, ProbeAccumulator,
+    is_pdb_header_record, line_names_experiment, line_names_predictor,
+};
 
 #[derive(Debug, Clone, Default, serde::Serialize)]
 pub struct ParseStats {
@@ -16,6 +20,12 @@ pub struct ParseStats {
     pub missing_c: usize,
     pub missing_o: usize,
     pub unknown_residue: usize,
+    /// Residues read from HETATM records because their component is an
+    /// amino acid (selenomethionine, phosphoserine, force-field spellings
+    /// of protonation states, ...). Waters, ions and ligands are not.
+    pub hetatm_residues: usize,
+    /// How the temperature-factor column was interpreted and why.
+    pub confidence: ConfidenceProvenance,
 }
 
 #[derive(Debug, Clone, Copy, Eq)]
@@ -53,6 +63,8 @@ struct AtomSel {
 #[derive(Debug, Default)]
 struct ResidueAccum {
     res_name: String,
+    /// Any atom of the residue came from a HETATM record.
+    hetatm: bool,
     n: Option<AtomSel>,
     ca: Option<AtomSel>,
     c: Option<AtomSel>,
@@ -60,6 +72,15 @@ struct ResidueAccum {
 }
 
 pub fn load_pdb<P: AsRef<Path>>(path: P) -> Result<(Protein, ParseStats)> {
+    load_pdb_with(path, ConfidenceSource::Auto)
+}
+
+/// Like [`load_pdb`], with an explicit rule for the temperature-factor
+/// column (see `core::confidence`).
+pub fn load_pdb_with<P: AsRef<Path>>(
+    path: P,
+    source: ConfidenceSource,
+) -> Result<(Protein, ParseStats)> {
     let file =
         File::open(&path).with_context(|| format!("open PDB {}", path.as_ref().display()))?;
     let reader = BufReader::new(file);
@@ -69,10 +90,23 @@ pub fn load_pdb<P: AsRef<Path>>(path: P) -> Result<(Protein, ParseStats)> {
     let mut index: HashMap<ResidueKey, usize> = HashMap::new();
 
     let mut chain_label_to_id: HashMap<u8, u8> = HashMap::new();
+    let mut chain_labels: Vec<String> = Vec::new();
+    let mut predictor_metadata = false;
+    let mut experimental_metadata = false;
 
     for line in reader.lines() {
         let line = line?;
-        if !line.starts_with("ATOM  ") {
+        let is_atom = line.starts_with("ATOM  ");
+        let is_hetatm = line.starts_with("HETATM");
+        if !is_atom && !is_hetatm {
+            if is_pdb_header_record(&line) {
+                if !predictor_metadata && line_names_predictor(&line) {
+                    predictor_metadata = true;
+                }
+                if !experimental_metadata && line_names_experiment(&line) {
+                    experimental_metadata = true;
+                }
+            }
             continue;
         }
 
@@ -84,6 +118,12 @@ pub fn load_pdb<P: AsRef<Path>>(path: P) -> Result<(Protein, ParseStats)> {
 
         let res_name = slice_trim(&line, 17, 20);
         let res_name = res_name.trim().to_ascii_uppercase();
+        // The record type says how the depositor classed the component,
+        // not what it is: modified residues come as HETATM inside the
+        // chain. Keep a HETATM only when its component is an amino acid.
+        if is_hetatm && !crate::core::residues::is_amino_acid(&res_name) {
+            continue;
+        }
         let raw_chain = line.as_bytes().get(21).copied().unwrap_or(b' ');
         let chain_id = if let Some(&id) = chain_label_to_id.get(&raw_chain) {
             id
@@ -94,6 +134,11 @@ pub fn load_pdb<P: AsRef<Path>>(path: P) -> Result<(Protein, ParseStats)> {
             }
             let id = count as u8;
             chain_label_to_id.insert(raw_chain, id);
+            chain_labels.push(if raw_chain == b' ' {
+                String::new()
+            } else {
+                (raw_chain as char).to_string()
+            });
             id
         };
         let ins_code = line.as_bytes().get(26).copied().unwrap_or(b' ');
@@ -136,6 +181,9 @@ pub fn load_pdb<P: AsRef<Path>>(path: P) -> Result<(Protein, ParseStats)> {
             b,
         };
         let res = &mut residues[idx];
+        if is_hetatm {
+            res.hetatm = true;
+        }
         if res.res_name.is_empty() {
             res.res_name = res_name;
         }
@@ -152,6 +200,12 @@ pub fn load_pdb<P: AsRef<Path>>(path: P) -> Result<(Protein, ParseStats)> {
     let mut protein = Protein::new();
     let mut stats = ParseStats::default();
     stats.residues_total = order.len();
+    let mut probe = BColumnProbe {
+        predictor_metadata,
+        experimental_metadata,
+        ..Default::default()
+    };
+    let mut acc = ProbeAccumulator::new();
 
     for key in order {
         let res = match index.get(&key).and_then(|&idx| residues.get(idx)) {
@@ -169,7 +223,14 @@ pub fn load_pdb<P: AsRef<Path>>(path: P) -> Result<(Protein, ParseStats)> {
         protein.ca_x.push(ca.x);
         protein.ca_y.push(ca.y);
         protein.ca_z.push(ca.z);
-        protein.plddt.push(ca.b);
+        protein.b_factor.push(ca.b);
+        let backbone_b = [
+            res.n.map(|a| a.b).unwrap_or(f32::NAN),
+            ca.b,
+            res.c.map(|a| a.b).unwrap_or(f32::NAN),
+            res.o.map(|a| a.b).unwrap_or(f32::NAN),
+        ];
+        probe.record_residue(&backbone_b, &mut acc, ca.b);
 
         push_atom_or_nan(
             &mut protein.n_x,
@@ -204,21 +265,53 @@ pub fn load_pdb<P: AsRef<Path>>(path: P) -> Result<(Protein, ParseStats)> {
             stats.missing_o += 1;
         }
 
-        let aa = map_residue(&res.res_name);
+        let aa = crate::core::residues::aa_index(&res.res_name).unwrap_or(20);
         if aa == 20 {
             stats.unknown_residue += 1;
         }
+        if res.hetatm {
+            stats.hetatm_residues += 1;
+        }
         protein.aa.push(aa);
         protein.chain_id.push(key.chain_id);
+        protein.res_seq.push(key.res_seq);
+        protein.ins_code.push(key.ins_code);
     }
 
+    protein.chain_labels = chain_labels;
     protein.n_res = protein.aa.len();
     stats.residues_kept = protein.n_res;
+
+    probe.finish(&acc);
+    stats.confidence = apply_b_column_verdict(&mut protein, source, &probe);
 
     normalize_by_ca(&mut protein);
     protein.populate_cb();
 
+    protein.check_invariants()?;
     Ok((protein, stats))
+}
+
+/// Decides what `protein.b_factor` holds and, if it is pLDDT, copies it
+/// (rescaled to 0–100) into `protein.plddt`. Shared by the PDB and mmCIF
+/// loaders so both formats follow one rule.
+pub(crate) fn apply_b_column_verdict(
+    protein: &mut Protein,
+    source: ConfidenceSource,
+    probe: &BColumnProbe,
+) -> ConfidenceProvenance {
+    let verdict = probe.classify(source);
+    protein.plddt = match verdict.kind {
+        BColumnKind::Plddt => Some(
+            protein
+                .b_factor
+                .iter()
+                .map(|b| if b.is_finite() { b * verdict.scale } else { f32::NAN })
+                .collect(),
+        ),
+        BColumnKind::BFactor | BColumnKind::Absent => None,
+    };
+    ConfidenceProvenance::from_probe(source, probe, verdict)
 }
 
 fn slice_trim<'a>(line: &'a str, start: usize, end: usize) -> &'a str {
@@ -258,32 +351,6 @@ fn push_atom_or_nan(
     xs.push(f32::NAN);
     ys.push(f32::NAN);
     zs.push(f32::NAN);
-}
-
-fn map_residue(res_name: &str) -> u8 {
-    match res_name {
-        "ALA" => 0,
-        "CYS" => 1,
-        "ASP" => 2,
-        "GLU" => 3,
-        "PHE" => 4,
-        "GLY" => 5,
-        "HIS" => 6,
-        "ILE" => 7,
-        "LYS" => 8,
-        "LEU" => 9,
-        "MET" => 10,
-        "ASN" => 11,
-        "PRO" => 12,
-        "GLN" => 13,
-        "ARG" => 14,
-        "SER" => 15,
-        "THR" => 16,
-        "VAL" => 17,
-        "TRP" => 18,
-        "TYR" => 19,
-        _ => 20,
-    }
 }
 
 pub(crate) fn normalize_by_ca(protein: &mut Protein) {

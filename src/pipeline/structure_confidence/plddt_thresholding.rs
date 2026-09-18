@@ -34,6 +34,19 @@ pub fn compute_plddt_thresholding(
         }
         values.push(v);
     }
+    if values.is_empty() {
+        // No finite confidence on any unmasked residue. That is "no
+        // information", not "confidence 0": report NaN and do not reject.
+        return PlddtReport {
+            mean_plddt: f32::NAN,
+            p10_plddt: f32::NAN,
+            low_fraction: f32::NAN,
+            core_mean_plddt: f32::NAN,
+            core_low_fraction: f32::NAN,
+            passes_thresholds: true,
+            reject_code: None,
+        };
+    }
     let (sum, low) = sum_and_low_count(values.as_slice(), cfg.low_threshold);
     let count = values.len().max(1) as f32;
     let mean = sum / count;
@@ -42,11 +55,13 @@ pub fn compute_plddt_thresholding(
     let p10 = percentile(&mut values_sorted, 0.10);
 
     let mut core_vals = Vec::new();
+    let core_counts =
+        crate::core::neighbors::ca_neighbor_counts(protein, mask, CORE_NEIGHBOR_DIST, true);
     for i in 0..protein.n_res {
         if mask.get(i).copied().unwrap_or(1) != 0 {
             continue;
         }
-        if !is_core(protein, mask, i) {
+        if core_counts[i] < CORE_NEIGHBOR_MIN as u32 {
             continue;
         }
         let v = plddt.get(i).copied().unwrap_or(f32::NAN);
@@ -123,97 +138,59 @@ fn sum_and_low_count(values: &[f32], threshold: f32) -> (f32, usize) {
 
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
-#[allow(unsafe_op_in_unsafe_fn)]
 unsafe fn sum_and_low_count_avx2(values: &[f32], threshold: f32) -> (f32, usize) {
     use std::arch::x86_64::*;
     let mut sum = _mm256_setzero_ps();
     let thr = _mm256_set1_ps(threshold);
     let mut low = 0usize;
-    let mut i = 0usize;
-    let n = values.len();
-    while i + 8 <= n {
-        let v = _mm256_loadu_ps(values.as_ptr().add(i));
+    let mut chunks = values.chunks_exact(8);
+    for chunk in &mut chunks {
+        // SAFETY: `chunk` holds exactly eight contiguous f32 values.
+        let v = unsafe { _mm256_loadu_ps(chunk.as_ptr()) };
         sum = _mm256_add_ps(sum, v);
         let mask = _mm256_cmp_ps(v, thr, _CMP_LT_OQ);
-        let bits = _mm256_movemask_ps(mask) as u32;
-        low += bits.count_ones() as usize;
-        i += 8;
+        low += (_mm256_movemask_ps(mask) as u32).count_ones() as usize;
     }
     let mut buf = [0.0f32; 8];
-    _mm256_storeu_ps(buf.as_mut_ptr(), sum);
+    // SAFETY: `buf` has room for the eight lanes.
+    unsafe { _mm256_storeu_ps(buf.as_mut_ptr(), sum) };
     let mut total = buf.iter().sum::<f32>();
-    while i < n {
-        let v = values[i];
+    for &v in chunks.remainder() {
         total += v;
         if v < threshold {
             low += 1;
         }
-        i += 1;
     }
     (total, low)
 }
 
 #[cfg(target_arch = "aarch64")]
 #[target_feature(enable = "neon")]
-#[allow(unsafe_op_in_unsafe_fn)]
 unsafe fn sum_and_low_count_neon(values: &[f32], threshold: f32) -> (f32, usize) {
     use std::arch::aarch64::*;
     let mut sum = vdupq_n_f32(0.0);
     let thr = vdupq_n_f32(threshold);
     let mut low = 0usize;
-    let mut i = 0usize;
-    let n = values.len();
-    let mut mask_buf = [0u32; 4];
-    while i + 4 <= n {
-        let v = vld1q_f32(values.as_ptr().add(i));
+    let mut chunks = values.chunks_exact(4);
+    for chunk in &mut chunks {
+        // SAFETY: `chunk` holds exactly four contiguous f32 values.
+        let v = unsafe { vld1q_f32(chunk.as_ptr()) };
         sum = vaddq_f32(sum, v);
         let mask = vcltq_f32(v, thr);
-        vst1q_u32(mask_buf.as_mut_ptr(), mask);
-        for lane in 0..4 {
-            if mask_buf[lane] != 0 {
-                low += 1;
-            }
-        }
-        i += 4;
+        let mut mask_buf = [0u32; 4];
+        // SAFETY: `mask_buf` has room for the four lanes.
+        unsafe { vst1q_u32(mask_buf.as_mut_ptr(), mask) };
+        low += mask_buf.iter().filter(|&&m| m != 0).count();
     }
     let mut buf = [0.0f32; 4];
-    vst1q_f32(buf.as_mut_ptr(), sum);
+    // SAFETY: `buf` has room for the four lanes.
+    unsafe { vst1q_f32(buf.as_mut_ptr(), sum) };
     let mut total = buf.iter().sum::<f32>();
-    while i < n {
-        let v = values[i];
+    for &v in chunks.remainder() {
         total += v;
         if v < threshold {
             low += 1;
         }
-        i += 1;
     }
     (total, low)
-}
-
-fn is_core(protein: &Protein, mask: &[u8], idx: usize) -> bool {
-    let r2 = CORE_NEIGHBOR_DIST * CORE_NEIGHBOR_DIST;
-    let mut neighbors = 0usize;
-    let chain_id = protein.chain_id[idx];
-    let ax = protein.ca_x[idx];
-    let ay = protein.ca_y[idx];
-    let az = protein.ca_z[idx];
-    for j in 0..protein.n_res {
-        if j == idx || mask.get(j).copied().unwrap_or(1) != 0 {
-            continue;
-        }
-        if protein.chain_id[j] != chain_id {
-            continue;
-        }
-        let dx = protein.ca_x[j] - ax;
-        let dy = protein.ca_y[j] - ay;
-        let dz = protein.ca_z[j] - az;
-        let dist2 = dx * dx + dy * dy + dz * dz;
-        if dist2 <= r2 {
-            neighbors += 1;
-            if neighbors >= CORE_NEIGHBOR_MIN {
-                return true;
-            }
-        }
-    }
-    false
 }

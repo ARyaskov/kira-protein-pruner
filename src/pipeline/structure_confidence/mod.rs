@@ -100,13 +100,11 @@ pub fn run_structure_confidence_stage(
                 None
             }
         })
-        .or_else(|| {
-            if protein.plddt.len() == protein.n_res {
-                Some(protein.plddt.clone())
-            } else {
-                None
-            }
-        });
+        .or_else(|| protein.plddt_slice().map(|p| p.to_vec()))
+        // A vector with no finite value carries no information: treat it as
+        // absent rather than as "mean 0.0", which would reject the structure
+        // for having no confidence data at all.
+        .filter(|vals| vals.iter().any(|v| v.is_finite()));
 
     if let Some(plddt_vals) = plddt.as_ref() {
         let plddt_report =

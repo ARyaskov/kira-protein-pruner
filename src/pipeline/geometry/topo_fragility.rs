@@ -26,9 +26,11 @@
 //! The RNG is the splitmix64 → xoshiro256** chain seeded from a single
 //! 64-bit `seed`. Same seed ⇒ bit-identical results.
 
+use rayon::prelude::*;
 use serde::Serialize;
 
 use crate::core::Protein;
+use crate::core::cell_list::CellList;
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
@@ -120,15 +122,59 @@ pub fn compute_topo_fragility(
     };
 
     let baseline_edges = contact_edges(protein, cfg.contact_cutoff, cfg.seq_gate);
-    let baseline_core = core_residue_set(protein, cfg.core_neighbor_threshold);
-    let baseline_hydro = largest_hydrophobic_surface_patch(protein, cfg.core_neighbor_threshold);
+    let baseline_counts = same_chain_counts_10a(protein);
+    let baseline_core = core_residue_set(&baseline_counts, cfg.core_neighbor_threshold);
+    let baseline_hydro =
+        largest_hydrophobic_surface_patch(protein, &baseline_counts, cfg.core_neighbor_threshold);
     let baseline_alg_conn = quick_alg_connectivity(&baseline_edges, protein.n_res);
+
+    // Seeds are drawn in the original order (sigma-major, replica-minor)
+    // before anything runs in parallel, so a seed still maps to the same
+    // replica and the results are bit-identical to the serial version.
+    let mut rng = SplitMix64::new(cfg.seed);
+    let seeds: Vec<Vec<u64>> = sigmas
+        .iter()
+        .map(|_| (0..cfg.replicas).map(|_| rng.next()).collect())
+        .collect();
 
     let mut per_sigma = Vec::with_capacity(sigmas.len());
     let mut worst_mean_jaccard = 0.0f32;
-    let mut rng = SplitMix64::new(cfg.seed);
 
-    for &sigma in &sigmas {
+    for (sigma_idx, &sigma) in sigmas.iter().enumerate() {
+        // Each replica is independent; the per-replica numbers are
+        // reduced afterwards in replica order, which keeps the f32 sums
+        // exactly as a serial loop would produce them.
+        let replicas: Vec<ReplicaOutcome> = seeds[sigma_idx]
+            .par_iter()
+            .map(|&seed| {
+                let mut perturbed = protein.clone();
+                jitter_ca(&mut perturbed, sigma, seed);
+                let edges_p = contact_edges(&perturbed, cfg.contact_cutoff, cfg.seq_gate);
+                let counts_p = same_chain_counts_10a(&perturbed);
+                let core_p = core_residue_set(&counts_p, cfg.core_neighbor_threshold);
+                let hydro_p = largest_hydrophobic_surface_patch(
+                    &perturbed,
+                    &counts_p,
+                    cfg.core_neighbor_threshold,
+                );
+                let preserved = baseline_edges.intersection(&edges_p).count();
+                let alg_ratio = if baseline_alg_conn > 1e-6 {
+                    Some(quick_alg_connectivity(&edges_p, perturbed.n_res) / baseline_alg_conn)
+                } else {
+                    None
+                };
+                ReplicaOutcome {
+                    j_edges: jaccard_distance(&baseline_edges, &edges_p),
+                    j_core: jaccard_distance_uset(&baseline_core, &core_p),
+                    edges_len: edges_p.len(),
+                    core_len: core_p.len(),
+                    hydro: hydro_p,
+                    preserved,
+                    alg_ratio,
+                }
+            })
+            .collect();
+
         let mut sum_j_edges = 0.0f32;
         let mut max_j_edges = 0.0f32;
         let mut sum_j_core = 0.0f32;
@@ -140,52 +186,36 @@ pub fn compute_topo_fragility(
         let mut sum_alg_ratio = 0.0f32;
         let mut alg_count = 0usize;
         let mut ok = 0usize;
-        for _ in 0..cfg.replicas {
-            let seed = rng.next();
-            let mut perturbed = protein.clone();
-            jitter_ca(&mut perturbed, sigma, seed);
-            perturbed.populate_cb();
-
-            let edges_p = contact_edges(&perturbed, cfg.contact_cutoff, cfg.seq_gate);
-            let core_p = core_residue_set(&perturbed, cfg.core_neighbor_threshold);
-            let hydro_p =
-                largest_hydrophobic_surface_patch(&perturbed, cfg.core_neighbor_threshold);
-
-            let j_edges = jaccard_distance(&baseline_edges, &edges_p);
-            let j_core = jaccard_distance_uset(&baseline_core, &core_p);
-            let preserved = baseline_edges.intersection(&edges_p).count();
-            let lost = baseline_edges.len() - preserved;
-            let gained = edges_p.len() - preserved;
+        for r in &replicas {
+            let lost = baseline_edges.len() - r.preserved;
+            let gained = r.edges_len - r.preserved;
             let preserved_frac = if baseline_edges.is_empty() {
                 0.0
             } else {
-                preserved as f32 / baseline_edges.len() as f32
+                r.preserved as f32 / baseline_edges.len() as f32
             };
             let lost_frac = if baseline_edges.is_empty() {
                 0.0
             } else {
                 lost as f32 / baseline_edges.len() as f32
             };
-            let gained_frac = if edges_p.is_empty() {
+            let gained_frac = if r.edges_len == 0 {
                 0.0
             } else {
-                gained as f32 / edges_p.len() as f32
+                gained as f32 / r.edges_len as f32
             };
-            sum_j_edges += j_edges;
-            if j_edges > max_j_edges {
-                max_j_edges = j_edges;
+            sum_j_edges += r.j_edges;
+            if r.j_edges > max_j_edges {
+                max_j_edges = r.j_edges;
             }
-            sum_j_core += j_core;
-            sum_hydro_drift +=
-                (hydro_p as f32 - baseline_hydro as f32).abs();
-            sum_core_drift +=
-                (core_p.len() as f32 - baseline_core.len() as f32).abs();
+            sum_j_core += r.j_core;
+            sum_hydro_drift += (r.hydro as f32 - baseline_hydro as f32).abs();
+            sum_core_drift += (r.core_len as f32 - baseline_core.len() as f32).abs();
             sum_preserved += preserved_frac;
             sum_lost += lost_frac;
             sum_gained += gained_frac;
-            if baseline_alg_conn > 1e-6 {
-                let alg_p = quick_alg_connectivity(&edges_p, perturbed.n_res);
-                sum_alg_ratio += alg_p / baseline_alg_conn;
+            if let Some(ratio) = r.alg_ratio {
+                sum_alg_ratio += ratio;
                 alg_count += 1;
             }
             ok += 1;
@@ -462,105 +492,90 @@ fn edge_key(i: usize, j: usize) -> u64 {
     ((lo as u64) << 32) | (hi as u64 & 0xFFFF_FFFF)
 }
 
+/// What one perturbed replica contributes to the per-sigma means.
+struct ReplicaOutcome {
+    j_edges: f32,
+    j_core: f32,
+    edges_len: usize,
+    core_len: usize,
+    hydro: usize,
+    preserved: usize,
+    alg_ratio: Option<f32>,
+}
+
+/// Intra-chain CA–CA contacts within `cutoff` (inclusive) and more than
+/// `seq_gate` apart in sequence, as packed `(lo, hi)` keys. Half-shell walk
+/// over the cell list: each pair is tested once.
 fn contact_edges(
     protein: &Protein,
     cutoff: f32,
     seq_gate: usize,
 ) -> rustc_hash::FxHashSet<u64> {
-    let n = protein.n_res;
     let mut out: rustc_hash::FxHashSet<u64> = rustc_hash::FxHashSet::default();
+    if cutoff.is_nan() || cutoff <= 0.0 {
+        return out;
+    }
     let r2 = cutoff * cutoff;
-    for i in 0..n {
-        let ix = protein.ca_x[i];
-        let iy = protein.ca_y[i];
-        let iz = protein.ca_z[i];
-        let chain_i = protein.chain_id[i];
-        for j in (i + 1)..n {
-            if protein.chain_id[j] != chain_i {
+    let cells = CellList::build(&protein.ca_x, &protein.ca_y, &protein.ca_z, |_| true, cutoff);
+    let chains: Vec<u8> = cells.idx.iter().map(|&i| protein.chain_id[i as usize]).collect();
+    out.reserve(cells.len() * 5);
+    cells.for_each_forward_range(|p, range| {
+        let (ax, ay, az) = (cells.xs[p], cells.ys[p], cells.zs[p]);
+        let ip = cells.idx[p] as usize;
+        for q in range {
+            let iq = cells.idx[q] as usize;
+            if chains[q] != chains[p] || ip.abs_diff(iq) <= seq_gate {
                 continue;
             }
-            if j - i <= seq_gate {
-                continue;
-            }
-            let dx = protein.ca_x[j] - ix;
-            let dy = protein.ca_y[j] - iy;
-            let dz = protein.ca_z[j] - iz;
+            let dx = cells.xs[q] - ax;
+            let dy = cells.ys[q] - ay;
+            let dz = cells.zs[q] - az;
             if dx * dx + dy * dy + dz * dz <= r2 {
-                out.insert(edge_key(i, j));
+                out.insert(edge_key(ip, iq));
             }
         }
-    }
+    });
     out
 }
 
-fn core_residue_set(protein: &Protein, threshold: usize) -> rustc_hash::FxHashSet<u32> {
-    let n = protein.n_res;
-    let r2 = 10.0_f32 * 10.0;
-    let mut out: rustc_hash::FxHashSet<u32> = rustc_hash::FxHashSet::default();
-    for i in 0..n {
-        let ix = protein.ca_x[i];
-        let iy = protein.ca_y[i];
-        let iz = protein.ca_z[i];
-        let chain_i = protein.chain_id[i];
-        let mut count = 0usize;
-        for j in 0..n {
-            if j == i {
-                continue;
-            }
-            if protein.chain_id[j] != chain_i {
-                continue;
-            }
-            let dx = protein.ca_x[j] - ix;
-            let dy = protein.ca_y[j] - iy;
-            let dz = protein.ca_z[j] - iz;
-            if dx * dx + dy * dy + dz * dz <= r2 {
-                count += 1;
-            }
-        }
-        if count >= threshold {
-            out.insert(i as u32);
-        }
-    }
-    out
+/// Same-chain CA neighbours within 10 Å of each residue, self excluded.
+/// Both the core set and the surface proxy read this one count.
+fn same_chain_counts_10a(protein: &Protein) -> Vec<u32> {
+    let mask = vec![0u8; protein.n_res];
+    crate::core::neighbors::ca_neighbor_counts(protein, &mask, 10.0, true)
+}
+
+fn core_residue_set(counts: &[u32], threshold: usize) -> rustc_hash::FxHashSet<u32> {
+    counts
+        .iter()
+        .enumerate()
+        .filter(|&(_, &c)| c as usize >= threshold)
+        .map(|(i, _)| i as u32)
+        .collect()
 }
 
 /// Largest connected component of hydrophobic SURFACE residues using
 /// CA-CA 8 Å edges. Surface = neighbour_count_10a ≤ threshold/2 (we use
 /// `threshold` here as the *upper bound* for "definitely-core"; surface is
 /// half of that). For our purposes "≤ 10" is a robust surface proxy.
-fn largest_hydrophobic_surface_patch(protein: &Protein, core_threshold: usize) -> usize {
+fn largest_hydrophobic_surface_patch(protein: &Protein, counts: &[u32], core_threshold: usize) -> usize {
     let n = protein.n_res;
     if n == 0 {
         return 0;
     }
     let surface_threshold = (core_threshold / 2).max(1);
-    let r2 = 10.0_f32 * 10.0;
-    let mut is_surf_hydro = vec![false; n];
-    for i in 0..n {
-        if !is_hydrophobic(protein.aa[i]) {
-            continue;
-        }
-        let ix = protein.ca_x[i];
-        let iy = protein.ca_y[i];
-        let iz = protein.ca_z[i];
-        let chain_i = protein.chain_id[i];
-        let mut count = 0usize;
-        for j in 0..n {
-            if j == i || protein.chain_id[j] != chain_i {
-                continue;
-            }
-            let dx = protein.ca_x[j] - ix;
-            let dy = protein.ca_y[j] - iy;
-            let dz = protein.ca_z[j] - iz;
-            if dx * dx + dy * dy + dz * dz <= r2 {
-                count += 1;
-            }
-        }
-        if count <= surface_threshold {
-            is_surf_hydro[i] = true;
-        }
-    }
-    let cutoff2 = 8.0_f32 * 8.0;
+    let is_surf_hydro: Vec<bool> = (0..n)
+        .map(|i| is_hydrophobic(protein.aa[i]) && counts[i] as usize <= surface_threshold)
+        .collect();
+    const PATCH_CUTOFF: f32 = 8.0;
+    let cutoff2 = PATCH_CUTOFF * PATCH_CUTOFF;
+    let cells = CellList::build(
+        &protein.ca_x,
+        &protein.ca_y,
+        &protein.ca_z,
+        |i| is_surf_hydro[i],
+        PATCH_CUTOFF,
+    );
     let mut visited = vec![false; n];
     let mut largest = 0usize;
     for start in 0..n {
@@ -572,21 +587,13 @@ fn largest_hydrophobic_surface_patch(protein: &Protein, core_threshold: usize) -
         let mut size = 0usize;
         while let Some(i) = stack.pop() {
             size += 1;
-            for j in 0..n {
-                if visited[j] || !is_surf_hydro[j] {
-                    continue;
-                }
-                if protein.chain_id[j] != protein.chain_id[i] {
-                    continue;
-                }
-                let dx = protein.ca_x[j] - protein.ca_x[i];
-                let dy = protein.ca_y[j] - protein.ca_y[i];
-                let dz = protein.ca_z[j] - protein.ca_z[i];
-                if dx * dx + dy * dy + dz * dz <= cutoff2 {
+            cells.for_each_candidate(protein.ca_x[i], protein.ca_y[i], protein.ca_z[i], |p, d2| {
+                let j = cells.idx[p] as usize;
+                if !visited[j] && protein.chain_id[j] == protein.chain_id[i] && d2 <= cutoff2 {
                     visited[j] = true;
                     stack.push(j);
                 }
-            }
+            });
         }
         if size > largest {
             largest = size;

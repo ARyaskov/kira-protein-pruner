@@ -18,7 +18,7 @@ fn protein_from_aa(aa: Vec<u8>) -> Protein {
     p.o_x = nans.clone();
     p.o_y = nans.clone();
     p.o_z = nans;
-    p.plddt = vec![100.0; p.n_res];
+    p.plddt = Some(vec![100.0; p.n_res]);
     p
 }
 
@@ -50,5 +50,19 @@ fn mild_charge_passes() {
     let p = protein_from_aa(aa);
     let r = compute_net_charge(&p, &vec![0; p.n_res], &NetChargeConfig::default());
     assert_eq!(r.net_charge, 5);
+    assert!(r.passes_thresholds);
+}
+
+/// Six histidines are a His-tag: 0.6 of a charge, as the module
+/// documents, not zero.
+#[test]
+fn histidine_carries_a_tenth_of_a_charge() {
+    let mut aa = vec![6; 6];
+    aa.extend(vec![0; 94]);
+    let p = protein_from_aa(aa);
+    let r = compute_net_charge(&p, &vec![0; p.n_res], &NetChargeConfig::default());
+    assert_eq!(r.histidine_count, 6);
+    assert!((r.net_charge_ph7 - 0.6).abs() < 1e-6);
+    assert_eq!(r.net_charge, 1);
     assert!(r.passes_thresholds);
 }

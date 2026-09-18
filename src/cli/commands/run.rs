@@ -9,7 +9,7 @@ use crate::core::{
     Stage2Designability, Stage2Domain, Stage2Flexible, Stage2GenerativeSanity, Stage2Secondary,
     Stage2Stability, Stage2StructureConfidence, Stage2StructureTopology, Stage2Topology,
     Stage3Interface, Stage3Motif, Stage3Packing, Stage3SalvageCandidates, Stage3Symmetry,
-    Stage4Recommendation, Stage4Verdict, build_short_report,
+    Stage4Recommendation, Stage4Verdict, build_short_report, build_short_report_for,
 };
 use crate::pipeline::generative_output_sanity::GenerativeSanityConfig;
 use crate::pipeline::geometry::GeometryConfig;
@@ -24,17 +24,33 @@ pub fn cmd_run(args: RunArgs) -> Result<()> {
         crate::cli::PrunerConfig::default()
     };
 
-    let inputs = vec![args.input.clone()];
+    // Fix the secondary-structure method before any stage runs; every
+    // consumer reads it from the same place and the report records it.
+    crate::pipeline::secondary::set_ss_method(args.ss_method);
+    crate::core::mmcif::set_parser(args.mmcif_parser);
+
+    let inputs = collect_inputs(&args)?;
+    if args.threads > 0 {
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(args.threads)
+            .build_global()
+            .ok();
+    }
     let backend = match args.backend {
         BackendArg::Scalar => Backend::Scalar,
         BackendArg::Simd => Backend::Simd,
-        BackendArg::Cuda => Backend::Cuda,
     };
     let effective_loop_max = match args.design_mode {
         Some(DesignMode::Scaffold) => 0.45,
         Some(DesignMode::Binder) => 0.70,
         None => args.stage2_5_max_loop_fraction,
     };
+    // A helix-loop-helix requirement describes a helical scaffold design;
+    // natives with beta or alpha/beta folds must not fail it.
+    let min_hlh = args.stage2_5_min_hlh.unwrap_or(match args.design_mode {
+        Some(DesignMode::Scaffold) => 1,
+        _ => 0,
+    });
     let salvage_loop_max = match args.design_mode {
         Some(DesignMode::Scaffold) => 0.45,
         Some(DesignMode::Binder) => 0.70,
@@ -52,7 +68,25 @@ pub fn cmd_run(args: RunArgs) -> Result<()> {
         cfg.max_severe_clashes = args.geom_max_severe_clashes;
         cfg.backbone_outlier_fraction_max = args.geom_backbone_outlier_max;
         cfg.packing_void_fraction_max = args.geom_void_fraction_max;
-        cfg.unsatisfied_polar_max = args.geom_unsat_polar_max;
+        // The flag only overrides when given; otherwise the config file (or
+        // the built-in default of "no absolute cap") applies.
+        if args.geom_unsat_polar_max.is_some() {
+            cfg.unsatisfied_polar_max = args.geom_unsat_polar_max;
+        }
+        cfg.unsatisfied_polar_fraction_max = args.geom_unsat_polar_fraction_max;
+        // Design-liability filters describe a design, not a structure: a
+        // natural enzyme legitimately has long terminal tails and
+        // hydrophobic stretches. Enable them only when the caller says what
+        // is being designed, or when asked explicitly.
+        // Priority: the explicit flag, then "a design mode was given", then
+        // whatever the config file says (built-in default: off).
+        let design_filters = args
+            .binder_filters
+            .or_else(|| args.design_mode.map(|_| true));
+        if let Some(enable) = design_filters {
+            cfg.binder.enable = enable;
+            cfg.binder_risk.enable = enable;
+        }
         cfg.min_hbonds = args.geom_min_hbonds;
         if args.fragility_enable {
             cfg.topo_fragility.enable = true;
@@ -130,7 +164,7 @@ pub fn cmd_run(args: RunArgs) -> Result<()> {
     };
 
     let mut stages: Vec<Box<dyn crate::core::Stage>> = vec![
-        Box::new(Stage0Parse::new()),
+        Box::new(Stage0Parse::with_confidence_source(args.confidence_source)),
         Box::new(Stage1Geometry::new(args.max_broken_bonds, backend)),
         Box::new(Stage1BadRegions::new(args.bad_expand, args.bad_max_region)),
     ];
@@ -167,7 +201,7 @@ pub fn cmd_run(args: RunArgs) -> Result<()> {
         args.stage2_5_min_helix,
         args.stage2_5_min_strand,
         effective_loop_max,
-        args.stage2_5_min_hlh,
+        min_hlh,
         args.stage2_5_long_loop_min_len,
     )));
     if args.stage2_2 {
@@ -227,7 +261,7 @@ pub fn cmd_run(args: RunArgs) -> Result<()> {
             args.stage2_max_fragments,
             args.stage2_5_min_helix,
             args.stage2_5_min_strand,
-            args.stage2_5_min_hlh,
+            min_hlh,
             args.stage2_5_long_loop_min_len,
             args.stage2_1_min_domain_residues,
             args.stage2_1_min_density,
@@ -252,32 +286,34 @@ pub fn cmd_run(args: RunArgs) -> Result<()> {
         stages.push(Box::new(Stage4Recommendation::new(mode)));
     }
     if args.short {
-        let prev = std::env::var("KIRA_PROTEIN_PRUNER_STATS").ok();
-        // SAFETY: best-effort suppression of timing output for short reports.
-        unsafe {
-            std::env::remove_var("KIRA_PROTEIN_PRUNER_STATS");
-        }
+        // The short report owns stdout; timing lines stay off whatever the
+        // environment says.
+        crate::core::stats::set_enabled(false);
         let pipeline = Pipeline::new(stages);
-        let (batch, report) = pipeline.run(&inputs)?;
-        if let Some(val) = prev {
-            // SAFETY: restore previous environment variable value.
-            unsafe {
-                std::env::set_var("KIRA_PROTEIN_PRUNER_STATS", val);
-            }
-        }
-        emit_per_residue_if_requested(&args, &batch, &inputs)?;
+        let (batch, mut report) = pipeline.run(&inputs)?;
+        report.provenance = Some(provenance(&args, &report, geom_cfg.as_ref()));
+        emit_per_residue_if_requested(&args, &batch, &report)?;
         let interface_mode = matches!(args.design_mode, Some(DesignMode::Binder));
-        let short = build_short_report(&report, &batch, interface_mode);
         let stdout = io::stdout();
         let mut handle = stdout.lock();
-        to_writer_pretty(&mut handle, &short)?;
+        if inputs.len() == 1 {
+            let short = build_short_report(&report, &batch, interface_mode);
+            to_writer_pretty(&mut handle, &short)?;
+        } else {
+            // A batch gets one short report per parsed input, as a JSON array.
+            let shorts: Vec<_> = (0..report.entries.len())
+                .map(|idx| build_short_report_for(&report, &batch, idx, interface_mode))
+                .collect();
+            to_writer_pretty(&mut handle, &shorts)?;
+        }
         writeln!(handle)?;
         return Ok(());
     }
 
     let pipeline = Pipeline::new(stages);
-    let (batch, report) = pipeline.run(&inputs)?;
-    emit_per_residue_if_requested(&args, &batch, &inputs)?;
+    let (batch, mut report) = pipeline.run(&inputs)?;
+    report.provenance = Some(provenance(&args, &report, geom_cfg.as_ref()));
+    emit_per_residue_if_requested(&args, &batch, &report)?;
 
     match args.report {
         Some(path) => {
@@ -300,7 +336,7 @@ pub fn cmd_run(args: RunArgs) -> Result<()> {
 fn emit_per_residue_if_requested(
     args: &RunArgs,
     batch: &crate::core::Batch,
-    inputs: &[std::path::PathBuf],
+    report: &crate::core::RunReport,
 ) -> Result<()> {
     let Some(tsv_path) = args.per_residue_tsv.as_ref() else {
         return Ok(());
@@ -308,8 +344,10 @@ fn emit_per_residue_if_requested(
     use crate::pipeline::per_residue;
     let mut all_rows = Vec::new();
     for (idx, protein) in batch.proteins.iter().enumerate() {
-        let pid = inputs
+        let pid = report
+            .entries
             .get(idx)
+            .map(|e| std::path::Path::new(&e.input))
             .and_then(|p| p.file_stem())
             .and_then(|s| s.to_str())
             .unwrap_or("protein")
@@ -319,4 +357,52 @@ fn emit_per_residue_if_requested(
     }
     per_residue::write_tsv(tsv_path, &all_rows, true)?;
     Ok(())
+}
+
+/// Every `--input`, then the paths listed in `--input-list`, in that order.
+fn collect_inputs(args: &RunArgs) -> Result<Vec<std::path::PathBuf>> {
+    use std::io::BufRead;
+    let mut inputs = args.input.clone();
+    if let Some(list) = &args.input_list {
+        let file = File::open(list)
+            .map_err(|e| anyhow::anyhow!("open input list {}: {e}", list.display()))?;
+        for line in io::BufReader::new(file).lines() {
+            let line = line?;
+            let trimmed = line.trim();
+            if trimmed.is_empty() || trimmed.starts_with('#') {
+                continue;
+            }
+            inputs.push(std::path::PathBuf::from(trimmed));
+        }
+    }
+    if inputs.is_empty() {
+        anyhow::bail!("no inputs: give --input or a non-empty --input-list");
+    }
+    Ok(inputs)
+}
+
+/// The provenance block for this run: hashes of the inputs that produced
+/// entries, the arguments as parsed, and the effective geometry config.
+fn provenance(
+    args: &RunArgs,
+    report: &crate::core::RunReport,
+    geometry: Option<&GeometryConfig>,
+) -> crate::core::provenance::Provenance {
+    use crate::core::provenance::{InputProvenance, Provenance};
+    Provenance {
+        crate_name: env!("CARGO_PKG_NAME"),
+        crate_version: env!("CARGO_PKG_VERSION"),
+        command_line: std::env::args().collect(),
+        inputs: report
+            .entries
+            .iter()
+            .map(|e| InputProvenance::of(std::path::Path::new(&e.input)))
+            .collect(),
+        ss_method: crate::pipeline::secondary::ss_method(),
+        mmcif_parser: crate::core::mmcif::parser(),
+        simd_enabled: crate::core::simd::cpu_features::simd_enabled(),
+        threads: rayon::current_num_threads(),
+        args: serde_json::to_value(args).unwrap_or(serde_json::Value::Null),
+        geometry: geometry.cloned(),
+    }
 }

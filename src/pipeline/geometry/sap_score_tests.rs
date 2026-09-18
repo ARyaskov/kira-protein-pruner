@@ -17,7 +17,7 @@ fn alanine_chain(n: usize) -> Protein {
     p.o_x = p.c_x.clone();
     p.o_y = vec![2.0; n];
     p.o_z = vec![0.0; n];
-    p.plddt = vec![100.0; n];
+    p.plddt = Some(vec![100.0; n]);
     p.populate_cb();
     p
 }
@@ -57,4 +57,27 @@ fn arginine_chain_has_zero_sap() {
     p.populate_cb();
     let r = compute_sap_score(&p, &vec![0; p.n_res], &SapConfig::default());
     assert!(r.max_sap.abs() < 1e-3, "expected ~0 SAP for Arg, got {}", r.max_sap);
+}
+
+/// Calibration guard: a soluble native enzyme passes, and the same backbone
+/// with every residue turned to leucine — an exposed hydrophobic surface,
+/// the case SAP exists to catch — fails both gates.
+#[test]
+fn native_passes_and_all_leucine_surface_fails() {
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("1AKI.pdb");
+    let (mut protein, _) = crate::core::load_pdb(path).expect("load");
+    let mask = vec![0u8; protein.n_res];
+    let cfg = SapConfig::default();
+
+    let native = compute_sap_score(&protein, &mask, &cfg);
+    assert!(native.passes_thresholds, "native: {:?} max {}", native.reject_reason, native.max_sap);
+    assert!(native.max_sap < cfg.max_sap_threshold);
+
+    for aa in protein.aa.iter_mut() {
+        *aa = 9; // LEU
+    }
+    let leu = compute_sap_score(&protein, &mask, &cfg);
+    assert!(!leu.passes_thresholds, "all-Leu should fail, max {}", leu.max_sap);
+    assert!(leu.max_sap > native.max_sap + 0.5);
+    assert!(leu.sap_high_fraction > 0.3, "high fraction {}", leu.sap_high_fraction);
 }

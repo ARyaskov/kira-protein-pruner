@@ -21,7 +21,7 @@ fn four_residue_protein(d: f32) -> Protein {
     p.o_x = vec![0.0, 10.0, 20.0, 30.0];
     p.o_y = vec![2.0; 4];
     p.o_z = vec![0.0; 4];
-    p.plddt = vec![0.0; 4];
+    p.plddt = Some(vec![0.0; 4]);
     p.populate_cb();
     let cb0 = [p.cb_x[0], p.cb_y[0], p.cb_z[0]];
     p.cb_x[3] = cb0[0] + d;

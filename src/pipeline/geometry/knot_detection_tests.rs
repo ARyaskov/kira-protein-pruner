@@ -64,7 +64,7 @@ fn knot_detection_runs_on_protein() {
     prot.o_x = vec![f32::NAN; 30];
     prot.o_y = vec![f32::NAN; 30];
     prot.o_z = vec![f32::NAN; 30];
-    prot.plddt = vec![100.0; 30];
+    prot.plddt = Some(vec![100.0; 30]);
     let r = compute_knot(&prot, &vec![0; 30], &KnotConfig::default());
     assert!(!r.knot_detected, "straight protein flagged as knotted");
 }

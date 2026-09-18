@@ -113,7 +113,8 @@ pub fn compute_backbone_geometry(
             skipped += 1;
         }
 
-        if i + 1 < protein.n_res && protein.chain_id[i] == protein.chain_id[i + 1] {
+        // ω only exists for a real peptide bond, not across an unmodelled gap.
+        if protein.is_sequential(i) {
             if let Some(omega) = dihedral_deg(
                 protein.ca_x[i], protein.ca_y[i], protein.ca_z[i],
                 protein.c_x[i], protein.c_y[i], protein.c_z[i],
@@ -206,66 +207,20 @@ fn angle_deg(
     Some(cos.acos().to_degrees())
 }
 
+/// Twelve-scalar adapter onto the shared, sign-validated
+/// `core::geom::dihedral`.
+#[inline]
 fn dihedral_deg(
-    ax: f32,
-    ay: f32,
-    az: f32,
-    bx: f32,
-    by: f32,
-    bz: f32,
-    cx: f32,
-    cy: f32,
-    cz: f32,
-    dx: f32,
-    dy: f32,
-    dz: f32,
+    ax: f32, ay: f32, az: f32,
+    bx: f32, by: f32, bz: f32,
+    cx: f32, cy: f32, cz: f32,
+    dx: f32, dy: f32, dz: f32,
 ) -> Option<f32> {
-    if ax.is_nan() || bx.is_nan() || cx.is_nan() || dx.is_nan() {
-        return None;
-    }
-    let b1 = [ax - bx, ay - by, az - bz];
-    let b2 = [cx - bx, cy - by, cz - bz];
-    let b3 = [dx - cx, dy - cy, dz - cz];
-
-    let n1 = cross(b1, b2);
-    let n2 = cross(b2, b3);
-    let n1_len = norm(n1);
-    let n2_len = norm(n2);
-    if n1_len == 0.0 || n2_len == 0.0 {
-        return None;
-    }
-    let n1n = [n1[0] / n1_len, n1[1] / n1_len, n1[2] / n1_len];
-    let n2n = [n2[0] / n2_len, n2[1] / n2_len, n2[2] / n2_len];
-    let m1 = cross(n1n, unit(b2));
-    let x = dot(n1n, n2n);
-    let y = dot(m1, n2n);
-    Some(y.atan2(x).to_degrees())
+    crate::core::geom::dihedral([ax, ay, az], [bx, by, bz], [cx, cy, cz], [dx, dy, dz])
 }
 
-fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
 
-fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
-}
 
-fn norm(v: [f32; 3]) -> f32 {
-    (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt()
-}
-
-fn unit(v: [f32; 3]) -> [f32; 3] {
-    let n = norm(v);
-    if n == 0.0 {
-        [0.0, 0.0, 0.0]
-    } else {
-        [v[0] / n, v[1] / n, v[2] / n]
-    }
-}
 
 fn in_range(value: f32, min: f32, max: f32) -> bool {
     value >= min && value <= max

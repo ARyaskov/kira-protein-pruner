@@ -1,0 +1,28 @@
+{
+  "chains": 1,
+  "fragment_count": 1,
+  "input": "1AKI.pdb",
+  "largest_component_fraction": 1.0,
+  "length": 129,
+  "recommended_action": "salvage",
+  "reject_reasons": [],
+  "rg_ratio": 0.9861523,
+  "salvage": {
+    "best": {
+      "designable": false,
+      "fragment_count": 1,
+      "length": 129,
+      "rg_ratio": 0.9861523
+    },
+    "count": 1
+  },
+  "schema_version": 1,
+  "severe_clashes": 0,
+  "ss": {
+    "alpha": 0.4496124,
+    "beta": 0.10852713,
+    "coil": 0.44186047
+  },
+  "unsatisfied_polar": 27,
+  "verdict": "PASS"
+}

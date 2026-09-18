@@ -48,12 +48,14 @@ pub fn compute_confidence_geometry_correlation(
     let mut anomalies_in_high = 0usize;
 
     let high_confidence_threshold = cfg.low_threshold.max(70.0);
+    let counts =
+        crate::core::neighbors::ca_neighbor_counts(protein, mask, ANOMALY_NEIGHBOR_DIST, true);
 
     for i in 0..protein.n_res {
         if mask.get(i).copied().unwrap_or(1) != 0 {
             continue;
         }
-        let neighbors = local_contacts(protein, mask, i, ANOMALY_NEIGHBOR_DIST);
+        let neighbors = counts[i] as usize;
         if neighbors < ANOMALY_NEIGHBOR_MIN {
             anomalies_total += 1;
             let v = plddt.get(i).copied().unwrap_or(f32::NAN);
@@ -99,6 +101,3 @@ pub fn compute_confidence_geometry_correlation(
     }
 }
 
-fn local_contacts(protein: &Protein, mask: &[u8], idx: usize, radius: f32) -> usize {
-    crate::core::simd::local_contacts::count_local_contacts_same_chain(protein, mask, idx, radius)
-}

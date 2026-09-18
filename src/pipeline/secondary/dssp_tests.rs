@@ -20,7 +20,7 @@ fn ideal_helix(n: usize) -> Protein {
     p.o_x = vec![0.0; n];
     p.o_y = vec![0.0; n];
     p.o_z = vec![0.0; n];
-    p.plddt = vec![100.0; n];
+    p.plddt = Some(vec![100.0; n]);
     let twist = (100.0_f32).to_radians();
     let rise = 1.5_f32;
     let radius_ca = 2.3_f32;
@@ -70,7 +70,7 @@ fn short_protein_returns_zeros() {
     p.o_x = vec![0.0; 3];
     p.o_y = vec![0.0; 3];
     p.o_z = vec![0.0; 3];
-    p.plddt = vec![100.0; 3];
+    p.plddt = Some(vec![100.0; 3]);
     let labels = compute_dssp_labels(&p, &vec![0; 3]);
     assert_eq!(labels, vec![0, 0, 0]);
 }
@@ -93,7 +93,7 @@ fn extended_chain_no_helix() {
     p.o_x = (0..10).map(|i| i as f32 * 3.8 + 1.0).collect();
     p.o_y = vec![2.0; 10];
     p.o_z = vec![0.0; 10];
-    p.plddt = vec![100.0; 10];
+    p.plddt = Some(vec![100.0; 10]);
     let labels = compute_dssp_labels(&p, &vec![0; 10]);
     assert!(labels.iter().all(|&l| l == 0), "extended chain has SS: {:?}", labels);
 }

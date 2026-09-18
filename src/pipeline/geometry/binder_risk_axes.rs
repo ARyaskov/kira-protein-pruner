@@ -83,7 +83,7 @@ pub fn compute_loose_core(
     let mut reject = None;
     if cfg.enable && loose_frac > cfg.max_loose_fraction && core_count >= 10 {
         passes = false;
-        reject = Some("loose_core:rgnant_packing".to_string());
+        reject = Some("loose_core:loose_packing".to_string());
     }
     LooseCoreReport {
         core_residues: core_count,
@@ -109,9 +109,8 @@ pub struct DomainCompactnessConfig {
     pub enable: bool,
     /// Min residues for a chain segment to be analysed as a domain.
     pub min_domain_residues: usize,
-    /// Flory exponent: Rg_expected ≈ Rg_a * N^Rg_b. For native globular
-    /// proteins Rg_a ≈ 2.2, Rg_b ≈ 0.38 (slightly different from the
-    /// existing whole-protein topology check, tuned to single domains).
+    /// Flory law Rg_expected = Rg_a * N^Rg_b, the same constants as
+    /// `core::gyration` uses for whole chains.
     pub rg_a: f32,
     pub rg_b: f32,
     /// Reject if any domain's Rg / Rg_expected exceeds this.
@@ -123,8 +122,8 @@ impl Default for DomainCompactnessConfig {
         Self {
             enable: true,
             min_domain_residues: 30,
-            rg_a: 2.2,
-            rg_b: 0.38,
+            rg_a: crate::core::gyration::RG_PREFACTOR,
+            rg_b: crate::core::gyration::RG_EXPONENT,
             max_rg_ratio: 1.5,
         }
     }
@@ -331,21 +330,22 @@ pub fn compute_plddt_reu_conflict(
         };
     };
     let n = protein.n_res.max(1) as f32;
-    let mean_plddt = if protein.plddt.is_empty() {
-        f32::NAN
-    } else {
-        let mut sum = 0.0;
-        let mut count = 0;
-        for v in &protein.plddt {
-            if v.is_finite() {
-                sum += v;
-                count += 1;
+    let mean_plddt = match protein.plddt_slice() {
+        None => f32::NAN,
+        Some(plddt) => {
+            let mut sum = 0.0;
+            let mut count = 0;
+            for v in plddt {
+                if v.is_finite() {
+                    sum += v;
+                    count += 1;
+                }
             }
-        }
-        if count == 0 {
-            f32::NAN
-        } else {
-            sum / count as f32
+            if count == 0 {
+                f32::NAN
+            } else {
+                sum / count as f32
+            }
         }
     };
     let reu_per_res = reu / n;
@@ -440,6 +440,9 @@ pub struct BinderRiskAxesReport {
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct BinderRiskAxesConfig {
+    /// Run these axes at all. Like `BinderFiltersConfig`, they judge a
+    /// design rather than a structure. Off unless a `--design-mode` is given.
+    pub enable: bool,
     pub loose_core: LooseCoreConfig,
     pub domain_compactness: DomainCompactnessConfig,
     pub local_strain: LocalStrainConfig,
@@ -460,6 +463,11 @@ pub fn run_binder_risk_axes(
     let mut report = BinderRiskAxesReport::default();
     let mut passes = true;
     let mut reasons = Vec::new();
+
+    if !cfg.enable {
+        report.passes_thresholds = true;
+        return report;
+    }
 
     if cfg.loose_core.enable {
         let r = compute_loose_core(protein, mask, &cfg.loose_core);

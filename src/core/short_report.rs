@@ -2,11 +2,16 @@ use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 
 use crate::core::{Batch, RunReport};
-use crate::pipeline::structure_topology::StructureTopologyConfig;
 
 #[derive(Debug, Serialize)]
 pub struct ShortReport {
     pub schema_version: u32,
+    /// Input path as given on the command line.
+    pub input: String,
+    pub crate_version: &'static str,
+    /// SHA-256 of the input file, when it could be read back for hashing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub input_sha256: Option<String>,
     pub verdict: String,
     pub reject_reasons: Vec<String>,
     pub recommended_action: String,
@@ -59,12 +64,23 @@ pub struct InterfaceSummary {
     pub contact_density: f32,
 }
 
+/// Short report for the first entry of the run.
 pub fn build_short_report(full: &RunReport, batch: &Batch, interface_mode: bool) -> ShortReport {
+    build_short_report_for(full, batch, 0, interface_mode)
+}
+
+/// Short report for entry `idx` of a batch run.
+pub fn build_short_report_for(
+    full: &RunReport,
+    batch: &Batch,
+    idx: usize,
+    interface_mode: bool,
+) -> ShortReport {
     let entry = full
         .entries
-        .first()
-        .expect("short report requires one entry");
-    let protein = batch.proteins.first();
+        .get(idx)
+        .expect("short report requires an entry");
+    let protein = batch.proteins.get(idx);
     let length = protein.map(|p| p.n_res).unwrap_or(0);
     let chains = protein
         .map(|p| p.chain_id.iter().copied().collect::<HashSet<u8>>().len())
@@ -77,10 +93,12 @@ pub fn build_short_report(full: &RunReport, batch: &Batch, interface_mode: bool)
         .map(|rg| rg.ratio)
         .unwrap_or(0.0);
 
+    // Per-chain value: 1.0 means no chain is broken. The assembly-wide
+    // fraction is capped at 1/n_chains and would mislead for a multimer.
     let largest_component_fraction = entry
         .stage2
         .as_ref()
-        .map(|s| s.largest_fragment_fraction)
+        .map(|s| s.min_chain_intact_fraction)
         .unwrap_or(0.0);
 
     let fragment_count = entry.stage2.as_ref().map(|s| s.fragment_count).unwrap_or(0);
@@ -183,6 +201,13 @@ pub fn build_short_report(full: &RunReport, batch: &Batch, interface_mode: bool)
 
     ShortReport {
         schema_version: 1,
+        input: entry.input.clone(),
+        crate_version: env!("CARGO_PKG_VERSION"),
+        input_sha256: full
+            .provenance
+            .as_ref()
+            .and_then(|p| p.inputs.get(idx))
+            .and_then(|i| i.sha256.clone()),
         verdict,
         reject_reasons,
         recommended_action,
@@ -281,8 +306,9 @@ fn estimate_rg_ratio(length: usize, rg: f32) -> f32 {
     if length == 0 {
         return 0.0;
     }
-    let cfg = StructureTopologyConfig::default();
-    let expected = cfg.rg_a * (length as f32).powf(cfg.rg_b);
+    // A salvage candidate is one contiguous segment of one chain, so the
+    // single-chain law applies directly. Same law as every other stage.
+    let expected = crate::core::expected_rg(length);
     if expected > 0.0 { rg / expected } else { 0.0 }
 }
 
@@ -366,7 +392,68 @@ fn map_reason(reason: &str, interface_mode: bool) -> Option<(&'static str, u8, S
             }
         }
         "bad_region_too_long" => ("geometry", 5, "geometry:bad_region"),
-        _ => return None,
+
+        // Geometry defects that used to vanish from the short report.
+        "cb_clashes:too_many_severe" => ("geometry", 1, "geometry:severe_clashes"),
+        "cb_clashes:too_many" => ("geometry", 2, "geometry:clashes"),
+        "steric_clashes:inter_chain" => ("geometry", 1, "geometry:inter_chain_clashes"),
+        "steric_clashes:collapsed_region" => ("geometry", 1, "geometry:collapsed_region"),
+        "backbone_geometry:no_complete_residues" => {
+            ("geometry", 0, "geometry:no_complete_residues")
+        }
+        "ramachandran:too_many_outliers" => ("geometry", 3, "geometry:rama_outliers"),
+        "ramachandran:favored_too_low" => ("geometry", 3, "geometry:rama_favored_low"),
+        "ramachandran:cis_non_pro" => ("geometry", 3, "geometry:cis_non_pro"),
+        "ramachandran:omega_non_planar" => ("geometry", 3, "geometry:omega_non_planar"),
+        "knot:non_trivial" => ("topology", 8, "topology:knot"),
+
+        // Developability and sequence-level liabilities.
+        "sap_score:max_too_high" | "sap_score:too_many_high" => {
+            ("surface", 6, "surface:aggregation_prone")
+        }
+        "net_charge:absolute_too_high" | "net_charge:density_too_high" => {
+            ("charge", 6, "charge:imbalanced")
+        }
+
+        // Design-liability filters; only reachable with --design-mode.
+        "cysteine:free_unpaired" | "cysteine:odd_count" => ("design", 14, "design:cysteine"),
+        "terminal_tail:too_long" | "terminal_tail:low_plddt_run" => {
+            ("design", 14, "design:terminal_tail")
+        }
+        "terminal_ss:unstable_terminal_segment" => ("design", 14, "design:terminal_unstable"),
+        "buried_charges:unpaired" => ("design", 14, "design:buried_charge"),
+        "aggregation:hydrophobic_stretches" | "aggregation:low_complexity" => {
+            ("design", 14, "design:aggregation_stretch")
+        }
+        "loose_core:loose_packing" => ("packing", 5, "packing:loose_core"),
+        "domain_compactness:expanded" => ("rg", 7, "rg:domain_expanded"),
+        "local_strain:multiple_axes" => ("geometry", 3, "geometry:local_strain"),
+        "plddt_reu:overconfident_bad_energy" => ("confidence", 5, "confidence:energy_conflict"),
+        "confidence_geometry:overconfident_in_anomalies" => {
+            ("confidence", 5, "confidence:geometry_conflict")
+        }
+
+        // Derived summaries from `structure_confidence::reject_reasons`;
+        // each restates a primary confidence code that is already mapped
+        // above, so they are dropped rather than shown twice.
+        "reject:global_low_confidence"
+        | "reject:unstable_core"
+        | "reject:flexible_tail"
+        | "reject:uncertain_interface"
+        | "reject:aligned_failures" => return None,
+
+        // Anything still unmapped surfaces under its own prefix rather than
+        // disappearing. A short report that says REJECT with no reason is
+        // worse than an unfamiliar code.
+        other => return Some(fallback_reason(other)),
     };
     Some((category, rank, code.to_string()))
+}
+
+/// Category and code for a reject reason with no explicit mapping: the part
+/// before the colon becomes the category, the whole string the code, and the
+/// rank sits below every known reason so a mapped one always wins its
+/// category.
+fn fallback_reason(reason: &str) -> (&'static str, u8, String) {
+    ("other", 30, format!("other:{reason}"))
 }

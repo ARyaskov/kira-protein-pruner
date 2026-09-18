@@ -16,11 +16,22 @@ pub struct SecondaryConsistencyReport {
 pub fn compute_secondary_structure_consistency(
     protein: &Protein,
     mask: &[u8],
+    // Precomputed secondary-structure labels for this protein and mask.
+    // `None` recomputes them; the stage passes the batch's cached
+    // assignment so DSSP runs once per input rather than once per stage.
+    labels: Option<&[u8]>,
     constraints: &DesignConstraints,
     cfg: &GenerativeSanityConfig,
 ) -> SecondaryConsistencyReport {
-    let labels = compute_secondary_labels(protein, mask);
-    let (alpha, beta, total) = count_fractions(&labels, mask);
+    let owned;
+    let labels: &[u8] = match labels {
+        Some(l) if l.len() == protein.n_res => l,
+        _ => {
+            owned = compute_secondary_labels(protein, mask);
+            &owned
+        }
+    };
+    let (alpha, beta, total) = count_fractions(labels, mask);
     let alpha_fraction = if total > 0 {
         alpha as f32 / total as f32
     } else {

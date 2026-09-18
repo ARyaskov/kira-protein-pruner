@@ -18,7 +18,7 @@ fn linear(n: usize) -> Protein {
     p.o_x = p.c_x.clone();
     p.o_y = vec![2.0; n];
     p.o_z = vec![0.0; n];
-    p.plddt = vec![90.0; n];
+    p.plddt = Some(vec![90.0; n]);
     p.populate_cb();
     p
 }
@@ -61,7 +61,7 @@ fn helix(n: usize) -> Protein {
     p.o_x = p.c_x.clone();
     p.o_y = p.c_y.iter().map(|v| v + 0.5).collect();
     p.o_z = p.c_z.clone();
-    p.plddt = vec![90.0; n];
+    p.plddt = Some(vec![90.0; n]);
     p.populate_cb();
     p
 }
@@ -92,7 +92,7 @@ fn helix_has_k_core_at_least_2() {
 #[test]
 fn sampled_brandes_equals_exact_when_k_ge_n() {
     let p = helix(30);
-    let adj = build_adjacency(&p, 8.0, 2);
+    let adj = crate::core::neighbors::ca_adjacency(&p, &vec![0u8; p.n_res], 8.0, 2, true);
     let exact = brandes_betweenness(&adj, p.n_res);
     let sampled = brandes_betweenness_with_samples(&adj, p.n_res, Some(p.n_res * 2));
     for (a, b) in exact.iter().zip(sampled.iter()) {
@@ -105,7 +105,7 @@ fn sampled_brandes_equals_exact_when_k_ge_n() {
 #[test]
 fn sampled_brandes_rank_correlates_with_exact() {
     let p = helix(40);
-    let adj = build_adjacency(&p, 8.0, 2);
+    let adj = crate::core::neighbors::ca_adjacency(&p, &vec![0u8; p.n_res], 8.0, 2, true);
     let exact = brandes_betweenness(&adj, p.n_res);
     let sampled = brandes_betweenness_with_samples(&adj, p.n_res, Some(15));
     fn ranks(v: &[f32]) -> Vec<f32> {
@@ -141,7 +141,7 @@ fn sampled_brandes_rank_correlates_with_exact() {
 #[test]
 fn sampled_brandes_preserves_total_magnitude() {
     let p = helix(35);
-    let adj = build_adjacency(&p, 8.0, 2);
+    let adj = crate::core::neighbors::ca_adjacency(&p, &vec![0u8; p.n_res], 8.0, 2, true);
     let exact = brandes_betweenness(&adj, p.n_res);
     let sampled = brandes_betweenness_with_samples(&adj, p.n_res, Some(10));
     let exact_sum: f32 = exact.iter().sum();
@@ -158,7 +158,7 @@ fn sampled_brandes_preserves_total_magnitude() {
 #[test]
 fn sampled_brandes_is_deterministic() {
     let p = helix(25);
-    let adj = build_adjacency(&p, 8.0, 2);
+    let adj = crate::core::neighbors::ca_adjacency(&p, &vec![0u8; p.n_res], 8.0, 2, true);
     let a = brandes_betweenness_with_samples(&adj, p.n_res, Some(10));
     let b = brandes_betweenness_with_samples(&adj, p.n_res, Some(10));
     for (x, y) in a.iter().zip(b.iter()) {

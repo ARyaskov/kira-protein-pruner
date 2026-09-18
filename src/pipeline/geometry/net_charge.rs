@@ -7,8 +7,13 @@
 //!
 //! Counts:
 //!   * R, K           — +1 each (Arg, Lys)
-//!   * H              — +0.1 (half-protonated at pH 7.4; rounded to 0 by default)
+//!   * H              — +`HIS_CHARGE` each (Henderson–Hasselbalch with
+//!                      pKa 6.0 at pH 7 gives 0.09; 0.1 is used)
 //!   * D, E           — −1 each (Asp, Glu)
+//!
+//! `net_charge` is the sum rounded to the nearest integer; `net_charge_ph7`
+//! keeps the fraction, and the gates use it, so a His-tag or a His-rich
+//! design counts the way the table above says it does.
 //!
 //! This is a sequence-level filter; no coordinates required.
 
@@ -20,8 +25,12 @@ use crate::core::Protein;
 pub struct NetChargeReport {
     pub positive_count: usize,
     pub negative_count: usize,
-    /// Net charge at neutral pH, ignoring H (rounded).
+    pub histidine_count: usize,
+    /// Net charge at pH 7 with histidine at `HIS_CHARGE`, rounded to the
+    /// nearest integer.
     pub net_charge: i32,
+    /// The same sum before rounding.
+    pub net_charge_ph7: f32,
     /// |net_charge| / length — proxy for charge density.
     pub charge_density: f32,
     /// True if the design fails the configured charge-density gate.
@@ -52,6 +61,9 @@ impl Default for NetChargeConfig {
     }
 }
 
+/// Fractional charge of one histidine at pH 7.
+pub const HIS_CHARGE: f32 = 0.1;
+
 pub fn compute_net_charge(
     protein: &Protein,
     mask: &[u8],
@@ -63,6 +75,7 @@ pub fn compute_net_charge(
     }
     let mut pos = 0usize;
     let mut neg = 0usize;
+    let mut his = 0usize;
     let mut counted = 0usize;
     for i in 0..n {
         if mask.get(i).copied().unwrap_or(1) != 0 {
@@ -72,12 +85,14 @@ pub fn compute_net_charge(
         match protein.aa[i] {
             8 | 14 => pos += 1,
             2 | 3 => neg += 1,
+            6 => his += 1,
             _ => {}
         }
     }
-    let net = pos as i32 - neg as i32;
+    let net_ph7 = pos as f32 - neg as f32 + HIS_CHARGE * his as f32;
+    let net = net_ph7.round() as i32;
     let density = if counted > 0 {
-        net.unsigned_abs() as f32 / counted as f32
+        net_ph7.abs() / counted as f32
     } else {
         0.0
     };
@@ -85,7 +100,7 @@ pub fn compute_net_charge(
     let mut passes = true;
     let mut reject_reason = None;
     if cfg.enable && counted > 0 {
-        if net.abs() > cfg.max_absolute {
+        if net_ph7.abs() > cfg.max_absolute as f32 {
             passes = false;
             reject_reason = Some("net_charge:absolute_too_high".to_string());
         } else if density > cfg.max_charge_density_fraction {
@@ -97,7 +112,9 @@ pub fn compute_net_charge(
     NetChargeReport {
         positive_count: pos,
         negative_count: neg,
+        histidine_count: his,
         net_charge: net,
+        net_charge_ph7: net_ph7,
         charge_density: density,
         passes_thresholds: passes,
         reject_reason,

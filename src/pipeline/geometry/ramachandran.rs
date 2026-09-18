@@ -1,42 +1,34 @@
-//! Ramachandran φ/ψ outlier detection + ω (omega) peptide-planarity check.
+//! Ramachandran φ/ψ validation against the MolProbity Top8000 contours,
+//! plus the ω (peptide-planarity) check.
 //!
-//! This is one of the highest-signal post-AlphaFold/Rosetta filters that exist:
-//! AlphaFold itself produces almost no Ramachandran outliers in high-pLDDT
-//! regions, but Rosetta-relax, RFdiffusion outputs, and any model with low
-//! pLDDT regions routinely contain residues with φ/ψ deep in disallowed space.
+//! Each (φ, ψ) is looked up in the percentile contour grid of its residue
+//! class — general, glycine, cis-proline, trans-proline, pre-proline,
+//! isoleucine/valine — with bilinear interpolation, and classified with the
+//! cutoffs from `ramalyze.evalScore` in cctbx:
 //!
-//! ## Thresholds (MolProbity / Top8000 reference, Lovell 2003, Williams 2018)
+//!   * **Favored**  — contour value ≥ 0.02 (the 98 % contour).
+//!   * **Allowed**  — ≥ 0.0005 (general), ≥ 0.002 (cis-Pro), ≥ 0.001 (rest).
+//!   * **Outlier**  — below that.
 //!
-//! Each (φ, ψ) point is classified into one of three zones:
+//! The numbers are therefore the ones MolProbity reports, and the production
+//! targets it publishes apply directly: favored > 98 %, outliers < 0.05 %.
+//! The previous implementation used separable bounding boxes per class,
+//! which cannot follow the diagonal edges of the β and bridge regions and
+//! had to run 10× looser to avoid false rejects.
 //!
-//!   * **Favored**   — contains ≥ 98 % of high-quality reference residues.
-//!   * **Allowed**   — contains ≥ 99.95 % (i.e. favored + an additional 1.95 %).
-//!   * **Outlier**   — anything outside allowed; < 0.05 % of native residues.
-//!
-//! Target metrics for a production-grade structure:
-//!   * favored fraction       > 0.98
-//!   * outlier fraction       < 0.0005  (≈ 0.05 %)
-//!
-//! We use simplified, separable bounding boxes for the favored / allowed
-//! regions per residue class (general / Gly / Pro / pre-Pro). This is much
-//! coarser than the actual contour maps but it is fast (~O(n_res)) and is
-//! conservatively permissive — i.e. it under-flags rather than over-flags,
-//! so it does not produce false rejects from approximation alone.
+//! Grid data and licence: `data/top8000_rama/NOTICE.md`.
 //!
 //! ## ω (peptide bond planarity)
 //!
 //! ω = dihedral(CA_i, C_i, N_{i+1}, CA_{i+1}) should be close to ±180°
-//! (trans peptide bond) or near 0° (cis — biologically rare and almost
-//! always restricted to X-Pro junctions).
-//!
-//! We flag:
-//!   * `trans_outlier`  : |ω - 180°| > 30°  AND not cis
-//!   * `cis_pro`        : |ω| < 30° AND residue i+1 is Pro (normal, counted)
-//!   * `cis_non_pro`    : |ω| < 30° AND residue i+1 is NOT Pro (artefact!)
-
+//! (trans) or near 0° (cis, almost always X-Pro). Flagged:
+//!   * `trans_outlier`  : |ω − 180°| > 30° and not cis
+//!   * `cis_pro`        : |ω| < 30° and residue i+1 is Pro (normal, counted)
+//!   * `cis_non_pro`    : |ω| < 30° and residue i+1 is not Pro (artefact)
 use serde::Serialize;
 
 use crate::core::Protein;
+use crate::pipeline::geometry::rama_tables::{Zone, class_for, contour_value, zone_for_value};
 
 #[derive(Debug, Serialize, Clone, Default)]
 pub struct RamachandranReport {
@@ -63,15 +55,22 @@ pub struct RamachandranReport {
     pub reject_reason: Option<String>,
 }
 
+/// Fewer outliers than this never reject, whatever the fraction.
+pub const MIN_OUTLIERS_TO_REJECT: usize = 3;
+
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct RamachandranConfig {
     pub enable: bool,
-    /// Reject if (outliers / total) exceeds this value. MolProbity production
-    /// criterion is < 0.05 % (0.0005). We default to 0.005 (0.5 %) which is
-    /// 10× looser to account for our coarse box approximation.
+    /// Reject if (outliers / total) exceeds this. MolProbity's production
+    /// goal is < 0.05 %; the default here is 1 %, which a 1.5 Å crystal
+    /// structure clears with room and a 3.5 Å cryo-EM model still clears,
+    /// while a model with a broken backbone does not.
+    /// Reject when the outlier fraction exceeds this and there are at least
+    /// `MIN_OUTLIERS_TO_REJECT` outliers.
     pub max_outlier_fraction: f32,
-    /// Reject if (favored / total) drops below this. Production target 0.98.
+    /// Reject if (favored / total) drops below this. MolProbity's goal is
+    /// > 98 %; 90 % leaves room for medium-resolution experimental models.
     pub min_favored_fraction: f32,
     /// Max allowed cis-non-Pro count. cis-non-Pro is biologically nearly
     /// impossible — even 1 is a strong reject signal.
@@ -84,7 +83,7 @@ impl Default for RamachandranConfig {
     fn default() -> Self {
         Self {
             enable: true,
-            max_outlier_fraction: 0.005,
+            max_outlier_fraction: 0.01,
             min_favored_fraction: 0.90,
             max_cis_non_pro: 0,
             max_trans_outliers: 5,
@@ -124,6 +123,14 @@ pub fn compute_ramachandran(
         if mask[i - 1] != 0 || mask[i + 1] != 0 {
             continue;
         }
+        // φ needs the peptide bond into residue i, ψ and ω the one out of
+        // it. Across an unmodelled gap neither bond exists, and a dihedral
+        // measured through the gap is noise: on the spike trimer the 39 gaps
+        // produced 8 "cis non-proline" peptides and 26 "strained" ones that
+        // an independent count of the real bonds does not contain.
+        if !protein.is_sequential(i - 1) || !protein.is_sequential(i) {
+            continue;
+        }
 
         let phi = dihedral(
             protein.c_x[i - 1], protein.c_y[i - 1], protein.c_z[i - 1],
@@ -140,24 +147,22 @@ pub fn compute_ramachandran(
 
         if let (Some(phi), Some(psi)) = (phi, psi) {
             total += 1;
-            let aa = protein.aa[i];
-            let class = if aa == 5 {
-                RamaClass::Gly
-            } else if aa == 12 {
-                RamaClass::Pro
-            } else if protein.aa[i + 1] == 12 {
-                RamaClass::PrePro
-            } else {
-                RamaClass::General
-            };
-            let zone = classify(phi, psi, class);
-            match zone {
+            // ω of the peptide *entering* residue i decides cis/trans Pro.
+            let omega_prev = dihedral(
+                protein.ca_x[i - 1], protein.ca_y[i - 1], protein.ca_z[i - 1],
+                protein.c_x[i - 1], protein.c_y[i - 1], protein.c_z[i - 1],
+                protein.n_x[i], protein.n_y[i], protein.n_z[i],
+                protein.ca_x[i], protein.ca_y[i], protein.ca_z[i],
+            );
+            let class = class_for(protein.aa[i], Some(protein.aa[i + 1]), omega_prev);
+            let value = contour_value(phi, psi, class);
+            match zone_for_value(value, class) {
                 Zone::Favored => favored += 1,
                 Zone::Allowed => allowed += 1,
                 Zone::Outlier => {
                     outlier += 1;
-                    let score = outlier_score(phi, psi, class);
-                    push_worst(&mut worst_buf, score, i);
+                    // Lower contour value = deeper into forbidden territory.
+                    push_worst(&mut worst_buf, -value, i);
                 }
             }
         }
@@ -189,7 +194,9 @@ pub fn compute_ramachandran(
     let mut passes = true;
     let mut reject_reason = None;
     if cfg.enable {
-        if outlier_fraction > cfg.max_outlier_fraction && total > 0 {
+        // One or two outliers in a small protein are within what a 2 A
+        // crystal structure shows; the fraction gate needs at least three.
+        if outlier_fraction > cfg.max_outlier_fraction && outlier >= MIN_OUTLIERS_TO_REJECT {
             passes = false;
             reject_reason = Some("ramachandran:too_many_outliers".to_string());
         } else if favored_fraction < cfg.min_favored_fraction && total >= 20 {
@@ -225,153 +232,22 @@ pub fn compute_ramachandran(
     }
 }
 
-#[derive(Clone, Copy)]
-enum RamaClass {
-    General,
-    Gly,
-    Pro,
-    PrePro,
+/// Public classifier for the `per_residue` stage. Returns `0` = favored,
+/// `1` = allowed, `2` = outlier. `omega_prev` is the ω of the peptide bond
+/// entering the residue (needed to tell cis- from trans-proline); pass
+/// `None` when unknown.
+pub fn classify_zone_public(phi: f32, psi: f32, aa_i: u8, aa_next: u8, omega_prev: Option<f32>) -> u8 {
+    let class = class_for(aa_i, Some(aa_next), omega_prev);
+    zone_for_value(contour_value(phi, psi, class), class).as_code()
 }
 
-/// Public classifier exposed for the `per_residue` stage. Returns:
-/// `0` = favored, `1` = allowed, `2` = outlier. `aa_i` is the current
-/// residue index in `Protein::aa` (0..=19), `aa_next` is the next residue.
-pub fn classify_zone_public(phi: f32, psi: f32, aa_i: u8, aa_next: u8) -> u8 {
-    let class = if aa_i == 5 {
-        RamaClass::Gly
-    } else if aa_i == 12 {
-        RamaClass::Pro
-    } else if aa_next == 12 {
-        RamaClass::PrePro
-    } else {
-        RamaClass::General
-    };
-    match classify(phi, psi, class) {
-        Zone::Favored => 0,
-        Zone::Allowed => 1,
-        Zone::Outlier => 2,
-    }
+/// Contour value for the `per_residue` stage's `rama_score` column: the
+/// MolProbity score (× 0.01), continuous, higher is more typical.
+pub fn rama_score_public(phi: f32, psi: f32, aa_i: u8, aa_next: u8, omega_prev: Option<f32>) -> f32 {
+    let class = class_for(aa_i, Some(aa_next), omega_prev);
+    contour_value(phi, psi, class)
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
-enum Zone {
-    Favored,
-    Allowed,
-    Outlier,
-}
-
-/// Coarse but conservative classification using rectangular bounding boxes
-/// around the principal favored regions in φ/ψ space, per residue class.
-/// Values from MolProbity Top8000 maps (Lovell 2003 / Williams 2018).
-fn classify(phi: f32, psi: f32, class: RamaClass) -> Zone {
-    match class {
-        RamaClass::General => classify_general(phi, psi),
-        RamaClass::Gly => classify_gly(phi, psi),
-        RamaClass::Pro => classify_pro(phi, psi),
-        RamaClass::PrePro => classify_pre_pro(phi, psi),
-    }
-}
-
-#[inline]
-fn classify_general(phi: f32, psi: f32) -> Zone {
-    let in_alpha_r_fav = (-100.0..=-30.0).contains(&phi) && (-75.0..=0.0).contains(&psi);
-    let in_beta_fav = (-180.0..=-100.0).contains(&phi)
-        && ((100.0..=180.0).contains(&psi) || (-180.0..=-160.0).contains(&psi));
-    let in_alpha_l_fav = (40.0..=80.0).contains(&phi) && (30.0..=80.0).contains(&psi);
-    if in_alpha_r_fav || in_beta_fav || in_alpha_l_fav {
-        return Zone::Favored;
-    }
-    let in_alpha_r_allow = (-180.0..=-15.0).contains(&phi) && (-105.0..=45.0).contains(&psi);
-    let in_beta_allow = (-180.0..=-30.0).contains(&phi)
-        && ((45.0..=180.0).contains(&psi) || (-180.0..=-135.0).contains(&psi));
-    let in_alpha_l_allow = (20.0..=110.0).contains(&phi) && (-45.0..=110.0).contains(&psi);
-    if in_alpha_r_allow || in_beta_allow || in_alpha_l_allow {
-        return Zone::Allowed;
-    }
-    Zone::Outlier
-}
-
-#[inline]
-fn classify_gly(phi: f32, psi: f32) -> Zone {
-    let g = classify_general(phi, psi);
-    if g != Zone::Outlier {
-        return g;
-    }
-    let in_mirror_alpha_fav = (30.0..=100.0).contains(&phi) && (0.0..=75.0).contains(&psi);
-    let in_mirror_beta_fav = (100.0..=180.0).contains(&phi)
-        && ((-180.0..=-100.0).contains(&psi) || (160.0..=180.0).contains(&psi));
-    if in_mirror_alpha_fav || in_mirror_beta_fav {
-        return Zone::Favored;
-    }
-    let in_mirror_alpha_allow = (15.0..=180.0).contains(&phi) && (-45.0..=105.0).contains(&psi);
-    if in_mirror_alpha_allow {
-        return Zone::Allowed;
-    }
-    Zone::Outlier
-}
-
-#[inline]
-fn classify_pro(phi: f32, psi: f32) -> Zone {
-    let in_fav = (-90.0..=-45.0).contains(&phi)
-        && ((-50.0..=50.0).contains(&psi) || (120.0..=180.0).contains(&psi));
-    if in_fav {
-        return Zone::Favored;
-    }
-    let in_allow = (-110.0..=-35.0).contains(&phi)
-        && ((-80.0..=80.0).contains(&psi)
-            || (100.0..=180.0).contains(&psi)
-            || (-180.0..=-150.0).contains(&psi));
-    if in_allow {
-        return Zone::Allowed;
-    }
-    Zone::Outlier
-}
-
-#[inline]
-fn classify_pre_pro(phi: f32, psi: f32) -> Zone {
-    let g = classify_general(phi, psi);
-    if g == Zone::Favored {
-        if (-100.0..=-30.0).contains(&phi) && (-20.0..=30.0).contains(&psi) {
-            return Zone::Allowed;
-        }
-    }
-    g
-}
-
-/// Rough outlier severity: distance from (φ, ψ) to the nearest favored basin.
-/// Higher = worse. Used only to pick top-K worst residues for the report.
-fn outlier_score(phi: f32, psi: f32, class: RamaClass) -> f32 {
-    let centers: &[(f32, f32)] = match class {
-        RamaClass::General => &[(-60.0, -45.0), (-110.0, 130.0), (60.0, 45.0)],
-        RamaClass::Gly => &[(-60.0, -45.0), (60.0, 45.0), (-110.0, 130.0), (110.0, -130.0)],
-        RamaClass::Pro => &[(-65.0, 0.0), (-65.0, 150.0)],
-        RamaClass::PrePro => &[(-60.0, -45.0), (-110.0, 130.0)],
-    };
-    let mut best = f32::INFINITY;
-    for &(cphi, cpsi) in centers {
-        let d_phi = wrap_diff(phi, cphi);
-        let d_psi = wrap_diff(psi, cpsi);
-        let d2 = d_phi * d_phi + d_psi * d_psi;
-        if d2 < best {
-            best = d2;
-        }
-    }
-    best.sqrt()
-}
-
-#[inline]
-fn wrap_diff(a: f32, b: f32) -> f32 {
-    let mut d = a - b;
-    while d > 180.0 {
-        d -= 360.0;
-    }
-    while d < -180.0 {
-        d += 360.0;
-    }
-    d
-}
-
-#[inline]
 fn push_worst(buf: &mut Vec<(f32, usize)>, score: f32, idx: usize) {
     if buf.len() < 16 {
         buf.push((score, idx));
@@ -391,63 +267,20 @@ fn push_worst(buf: &mut Vec<(f32, usize)>, score: f32, idx: usize) {
 
 /// Compute a torsion angle in degrees from four points. Returns `None` if
 /// any coordinate is NaN or the two crossing vectors are degenerate.
+/// Twelve-scalar adapter onto the shared, sign-validated
+/// `core::geom::dihedral`.
+#[inline]
 fn dihedral(
     ax: f32, ay: f32, az: f32,
     bx: f32, by: f32, bz: f32,
     cx: f32, cy: f32, cz: f32,
     dx: f32, dy: f32, dz: f32,
 ) -> Option<f32> {
-    if ax.is_nan() || bx.is_nan() || cx.is_nan() || dx.is_nan() {
-        return None;
-    }
-    let b1 = [bx - ax, by - ay, bz - az];
-    let b2 = [cx - bx, cy - by, cz - bz];
-    let b3 = [dx - cx, dy - cy, dz - cz];
-
-    let n1 = cross(b1, b2);
-    let n2 = cross(b2, b3);
-    let n1_len = norm(n1);
-    let n2_len = norm(n2);
-    if n1_len == 0.0 || n2_len == 0.0 {
-        return None;
-    }
-    let n1n = [n1[0] / n1_len, n1[1] / n1_len, n1[2] / n1_len];
-    let n2n = [n2[0] / n2_len, n2[1] / n2_len, n2[2] / n2_len];
-    let b2u = unit(b2);
-    let m1 = cross(n1n, b2u);
-    let x = dot(n1n, n2n);
-    let y = dot(m1, n2n);
-    Some(y.atan2(x).to_degrees())
+    crate::core::geom::dihedral([ax, ay, az], [bx, by, bz], [cx, cy, cz], [dx, dy, dz])
 }
 
-#[inline]
-fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
 
-#[inline]
-fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
-}
 
-#[inline]
-fn norm(v: [f32; 3]) -> f32 {
-    (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt()
-}
-
-#[inline]
-fn unit(v: [f32; 3]) -> [f32; 3] {
-    let n = norm(v);
-    if n == 0.0 {
-        [0.0; 3]
-    } else {
-        [v[0] / n, v[1] / n, v[2] / n]
-    }
-}
 
 #[cfg(test)]
 #[path = "ramachandran_tests.rs"]

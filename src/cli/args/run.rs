@@ -1,23 +1,45 @@
 use clap::{Parser, ValueEnum};
+use serde::Serialize;
 use std::path::PathBuf;
 
-#[derive(Copy, Clone, Debug, ValueEnum)]
+#[derive(Copy, Clone, Debug, ValueEnum, Serialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum BackendArg {
     Scalar,
     Simd,
-    Cuda,
 }
 
-#[derive(Copy, Clone, Debug, ValueEnum)]
+#[derive(Copy, Clone, Debug, ValueEnum, Serialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum DesignMode {
     Scaffold,
     Binder,
 }
 
-#[derive(Parser)]
+#[derive(Parser, Serialize)]
 pub struct RunArgs {
-    #[arg(short, long, help = "Input PDB or mmCIF file")]
-    pub input: PathBuf,
+    #[arg(
+        short,
+        long,
+        required_unless_present = "input_list",
+        help = "Input PDB or mmCIF file. Repeat the flag to process several \
+                inputs as one batch."
+    )]
+    pub input: Vec<PathBuf>,
+
+    #[arg(
+        long,
+        help = "Text file with one input path per line (`#` starts a comment). \
+                Combined with any --input."
+    )]
+    pub input_list: Option<PathBuf>,
+
+    #[arg(
+        long,
+        default_value_t = 0,
+        help = "Worker threads for the batch (0 = all cores)."
+    )]
+    pub threads: usize,
 
     #[arg(
         long,
@@ -80,7 +102,7 @@ pub struct RunArgs {
     #[arg(long, default_value_t = 0, help = "Max broken CA-CA bonds allowed")]
     pub max_broken_bonds: u32,
 
-    #[arg(long, value_enum, default_value_t = BackendArg::Scalar, help = "Backend (scalar, simd, cuda)")]
+    #[arg(long, value_enum, default_value_t = BackendArg::Scalar, help = "Backend for CA-CA distances (scalar, simd)")]
     pub backend: BackendArg,
 
     #[arg(long, default_value_t = 1, help = "Bad region expansion (residues)")]
@@ -89,10 +111,18 @@ pub struct RunArgs {
     #[arg(long, help = "Reject if a bad region exceeds this length")]
     pub bad_max_region: Option<usize>,
 
-    #[arg(long, default_value_t = 1.5, help = "Stage2 Rg min multiplier")]
+    #[arg(
+        long,
+        default_value_t = 0.7,
+        help = "Stage2 minimum Rg ratio (rg / expected for a globular chain                 of the same length, evaluated per chain)"
+    )]
     pub stage2_rg_min: f32,
 
-    #[arg(long, default_value_t = 3.0, help = "Stage2 Rg max multiplier")]
+    #[arg(
+        long,
+        default_value_t = 1.8,
+        help = "Stage2 maximum Rg ratio, evaluated on the least compact chain"
+    )]
     pub stage2_rg_max: f32,
 
     #[arg(long, default_value_t = 3.0, help = "Stage2 min contacts per residue")]
@@ -132,10 +162,9 @@ pub struct RunArgs {
 
     #[arg(
         long,
-        default_value_t = 1,
-        help = "Stage2.5 min helix-loop-helix patterns"
+        help = "Stage2.5 min helix-loop-helix patterns. Default: 1 with                 --design-mode scaffold, otherwise 0 (an all-beta or alpha/beta                 fold is not a defect)."
     )]
-    pub stage2_5_min_hlh: usize,
+    pub stage2_5_min_hlh: Option<usize>,
 
     #[arg(long, default_value_t = 6, help = "Stage2.5 min length for long loops")]
     pub stage2_5_long_loop_min_len: usize,
@@ -180,6 +209,36 @@ pub struct RunArgs {
 
     #[arg(long, help = "Confidence JSON (pLDDT) sidecar path")]
     pub confidence_json: Option<PathBuf>,
+
+    #[arg(
+        long,
+        default_value = "auto",
+        value_parser = parse_confidence_source,
+        help = "How to read the temperature-factor column: auto (decide from file                 metadata and the per-residue value pattern), plddt (the column is a                 predicted confidence), b-factor (experimental structure; the column                 is never used as pLDDT)"
+    )]
+    pub confidence_source: crate::core::ConfidenceSource,
+
+    #[arg(
+        long,
+        default_value = "auto",
+        value_parser = parse_ss_method,
+        help = "Secondary-structure assignment: auto (DSSP when N/C/O are present,                 else the CA heuristic), dssp, or ca-heuristic"
+    )]
+    pub ss_method: crate::pipeline::secondary::SsMethod,
+
+    #[arg(
+        long,
+        default_value = "auto",
+        value_parser = parse_mmcif_parser,
+        help = "mmCIF reader: auto (full reader, atom-site reader if it rejects the                 file), full, or atom-site"
+    )]
+    pub mmcif_parser: crate::core::mmcif::MmcifParser,
+
+    #[arg(
+        long,
+        help = "Run the design-liability filters (cysteine, terminal tails, buried                 charges, aggregation stretches, loose core, strain). These judge a                 design, not a structure, so they are on only when --design-mode is                 given; pass true/false to force"
+    )]
+    pub binder_filters: Option<bool>,
 
     #[arg(long, help = "PAE JSON sidecar path")]
     pub pae_json: Option<PathBuf>,
@@ -447,8 +506,20 @@ pub struct RunArgs {
     #[arg(long, default_value_t = 0.30, help = "Packing void fraction max")]
     pub geom_void_fraction_max: f32,
 
-    #[arg(long, default_value_t = 30, help = "Unsatisfied polar max")]
-    pub geom_unsat_polar_max: usize,
+    #[arg(
+        long,
+        help = "Optional absolute cap on unsatisfied buried backbone polar atoms \\
+                (off by default; the count scales with protein size)"
+    )]
+    pub geom_unsat_polar_max: Option<usize>,
+
+    #[arg(
+        long,
+        default_value_t = 0.35,
+        help = "Reject when unsatisfied buried polar atoms exceed this fraction of \\
+                all buried backbone polar atoms (natives measure 0.22-0.29)"
+    )]
+    pub geom_unsat_polar_fraction_max: f32,
 
     #[arg(long, default_value_t = 5, help = "Minimum approximate HBonds")]
     pub geom_min_hbonds: usize,
@@ -495,4 +566,16 @@ pub struct RunArgs {
         help = "Salvage min loop fraction for scoring"
     )]
     pub salvage_min_loop_fraction: f32,
+}
+
+fn parse_confidence_source(s: &str) -> Result<crate::core::ConfidenceSource, String> {
+    s.parse()
+}
+
+fn parse_ss_method(s: &str) -> Result<crate::pipeline::secondary::SsMethod, String> {
+    s.parse()
+}
+
+fn parse_mmcif_parser(s: &str) -> Result<crate::core::mmcif::MmcifParser, String> {
+    s.parse()
 }

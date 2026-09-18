@@ -7,8 +7,15 @@ use crate::core::{Batch, RunReport, SalvageCandidate, Stage, Stage4ModeVerdicts}
 #[derive(Debug, Serialize, Clone)]
 pub struct RecommendedCandidate {
     pub index: usize,
-    #[serde(rename = "chain", serialize_with = "serialize_chain_id")]
+    /// Internal dense chain index; not part of the report.
+    #[serde(skip)]
     pub chain_id: u8,
+    /// Author chain label as written in the input (`A`, `H`, `AB` …).
+    pub chain: String,
+    /// Author residue number of the first residue, insertion code included.
+    pub auth_start: String,
+    /// Author residue number of the last residue, insertion code included.
+    pub auth_end: String,
     pub start_res: usize,
     pub end_res: usize,
     pub length: usize,
@@ -137,6 +144,9 @@ fn pick_best_candidate(candidates: &[SalvageCandidate]) -> Option<RecommendedCan
         RecommendedCandidate {
             index: idx,
             chain_id: cand.chain_id,
+            chain: cand.chain.clone(),
+            auth_start: cand.auth_start.clone(),
+            auth_end: cand.auth_end.clone(),
             start_res: cand.start_res,
             end_res: cand.end_res,
             length: cand.kept_residues,
@@ -171,13 +181,4 @@ fn build_candidate_recommendation(
         recommended_action: action,
         recommended_candidate: None,
     }
-}
-
-fn serialize_chain_id<S>(chain_id: &u8, serializer: S) -> Result<S::Ok, S::Error>
-where
-    S: serde::Serializer,
-{
-    let c = *chain_id as char;
-    let s = c.to_string();
-    serializer.serialize_str(&s)
 }

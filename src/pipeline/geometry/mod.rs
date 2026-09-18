@@ -9,6 +9,7 @@ pub mod graph_invariants;
 pub mod knot_detection;
 pub mod net_charge;
 pub mod packing_density;
+pub mod rama_tables;
 pub mod ramachandran;
 pub mod sap_score;
 pub mod stage_filters;
@@ -29,7 +30,7 @@ pub struct GeometryConfig {
     pub enable_unsatisfied_polar: bool,
     pub enable_approx_hbonds: bool,
     /// CB-CB clash detection — backbone-only proxy for side-chain clashes,
-    /// based on the virtual Cβ pseudo-atom (Engh & Huber geometry).
+    /// based on the virtual Cβ pseudo-atom (see `Protein::populate_cb`).
     pub enable_cb_clashes: bool,
     /// If `Some(threshold)`, residues with `pLDDT < threshold` are masked out
     /// of geometry checks. This prevents disordered tails / low-confidence
@@ -72,7 +73,15 @@ pub struct GeometryConfig {
     pub max_inter_chain_clashes: usize,
     pub backbone_outlier_fraction_max: f32,
     pub packing_void_fraction_max: f32,
-    pub unsatisfied_polar_max: usize,
+    /// Optional absolute cap on unsatisfied buried backbone polar atoms.
+    /// `None` by default: the count grows with protein size, so a fixed cap
+    /// is a length filter in disguise. The old default of 30 sat just above
+    /// lysozyme's 27 and far below the spike trimer's 805.
+    pub unsatisfied_polar_max: Option<usize>,
+    /// Cap on `unsatisfied / buried polar atoms`. The absolute count scales
+    /// with protein size; the fraction does not, so this is the gate that
+    /// carries over from a 129-residue monomer to a 2 900-residue trimer.
+    pub unsatisfied_polar_fraction_max: f32,
     pub min_hbonds: usize,
 }
 
@@ -102,7 +111,15 @@ impl Default for GeometryConfig {
             max_inter_chain_clashes: 0,
             backbone_outlier_fraction_max: 0.05,
             packing_void_fraction_max: 0.30,
-            unsatisfied_polar_max: 30,
+            unsatisfied_polar_max: None,
+            // Calibration on this repository's structures (backbone-only
+            // network, so side-chain and water partners are invisible):
+            //   1AKI lysozyme, X-ray 1.5 Å ........ 0.218
+            //   6VSB spike trimer, cryo-EM 3.5 Å ... 0.293
+            //   1AKI with 0.3 Å Gaussian noise ..... 0.419
+            // 0.35 sits between the natives and the perturbed model. Two
+            // native points is a thin base; redo this on a larger native set.
+            unsatisfied_polar_fraction_max: 0.35,
             min_hbonds: 5,
         }
     }
@@ -162,12 +179,14 @@ pub(crate) fn build_effective_mask(
     };
     let mut added = 0usize;
     if let Some(threshold) = cfg.mask_low_plddt_below {
-        if protein.plddt.len() == n {
+        // Only a genuine pLDDT may mask residues; a crystallographic
+        // B-factor must never silence geometry checks.
+        if let Some(plddt) = protein.plddt_slice() {
             for i in 0..n {
                 if out[i] != 0 {
                     continue;
                 }
-                let v = protein.plddt[i];
+                let v = plddt[i];
                 if v.is_finite() && v < threshold {
                     out[i] = 1;
                     added += 1;
@@ -178,7 +197,29 @@ pub(crate) fn build_effective_mask(
     (out, added)
 }
 
+/// Runs every enabled geometry filter on one structure.
 pub fn run_geometry_stage(protein: &Protein, mask: &[u8], cfg: &GeometryConfig) -> GeometryReport {
+    run_geometry_stage_inner(protein, mask, cfg, false)
+}
+
+/// As [`run_geometry_stage`], printing a per-filter timing line to stderr
+/// when `KIRA_PROTEIN_PRUNER_STATS` is set. Only the top-level stage asks
+/// for this; salvage runs the same filters on every candidate and would
+/// otherwise print one line per filter per candidate.
+pub fn run_geometry_stage_timed(
+    protein: &Protein,
+    mask: &[u8],
+    cfg: &GeometryConfig,
+) -> GeometryReport {
+    run_geometry_stage_inner(protein, mask, cfg, stats_enabled())
+}
+
+fn run_geometry_stage_inner(
+    protein: &Protein,
+    mask: &[u8],
+    cfg: &GeometryConfig,
+    timed: bool,
+) -> GeometryReport {
     let mut report = GeometryReport::default();
     let mut passes = true;
     let mut reject_reasons = Vec::new();
@@ -187,19 +228,25 @@ pub fn run_geometry_stage(protein: &Protein, mask: &[u8], cfg: &GeometryConfig) 
     let mask: &[u8] = &effective_mask_owned;
     report.plddt_masked_residues = plddt_masked;
 
-    let hbonds = if cfg.enable_approx_hbonds {
-        let hbond_report = approx_hbonds::compute_approx_hbonds(protein, mask, cfg);
-        if let Some(reason) = &hbond_report.reject_reason {
-            passes = false;
-            reject_reasons.push(reason.clone());
+    // One H-bond network serves both the bond-count filter and the
+    // unsatisfied-polar filter.
+    let hbond_network = if cfg.enable_approx_hbonds || cfg.enable_unsatisfied_polar {
+        let _t = FilterTimer::new(timed, "hbonds");
+        let (bonds, hbond_report) = approx_hbonds::compute_hbond_network(protein, mask, cfg);
+        if cfg.enable_approx_hbonds {
+            if let Some(reason) = &hbond_report.reject_reason {
+                passes = false;
+                reject_reasons.push(reason.clone());
+            }
+            report.approx_hbonds = Some(hbond_report);
         }
-        report.approx_hbonds = Some(hbond_report.clone());
-        Some(hbond_report)
+        Some(bonds)
     } else {
         None
     };
 
     if cfg.enable_steric_clashes {
+        let _t = FilterTimer::new(timed, "steric_clashes");
         let clashes = steric_clashes::compute_steric_clashes(protein, mask, cfg);
         if let Some(reason) = &clashes.reject_reason {
             passes = false;
@@ -209,6 +256,7 @@ pub fn run_geometry_stage(protein: &Protein, mask: &[u8], cfg: &GeometryConfig) 
     }
 
     if cfg.enable_backbone_geometry {
+        let _t = FilterTimer::new(timed, "backbone_geometry");
         let backbone = backbone_geometry::compute_backbone_geometry(protein, mask, cfg);
         if let Some(reason) = &backbone.reject_reason {
             passes = false;
@@ -218,6 +266,7 @@ pub fn run_geometry_stage(protein: &Protein, mask: &[u8], cfg: &GeometryConfig) 
     }
 
     if cfg.enable_packing_density {
+        let _t = FilterTimer::new(timed, "packing_density");
         let packing = packing_density::compute_packing_density(protein, mask, cfg);
         if let Some(reason) = &packing.reject_reason {
             passes = false;
@@ -227,8 +276,13 @@ pub fn run_geometry_stage(protein: &Protein, mask: &[u8], cfg: &GeometryConfig) 
     }
 
     if cfg.enable_unsatisfied_polar {
-        let unsat =
-            unsatisfied_polar::compute_unsatisfied_polar(protein, mask, cfg, hbonds.as_ref());
+        let _t = FilterTimer::new(timed, "unsatisfied_polar");
+        let unsat = unsatisfied_polar::compute_unsatisfied_polar(
+            protein,
+            mask,
+            cfg,
+            hbond_network.as_ref(),
+        );
         if let Some(reason) = &unsat.reject_reason {
             passes = false;
             reject_reasons.push(reason.clone());
@@ -237,6 +291,7 @@ pub fn run_geometry_stage(protein: &Protein, mask: &[u8], cfg: &GeometryConfig) 
     }
 
     if cfg.enable_cb_clashes {
+        let _t = FilterTimer::new(timed, "cb_clashes");
         let cb = cb_clashes::compute_cb_clashes(protein, mask, cfg);
         if let Some(reason) = &cb.reject_reason {
             passes = false;
@@ -246,6 +301,7 @@ pub fn run_geometry_stage(protein: &Protein, mask: &[u8], cfg: &GeometryConfig) 
     }
 
     if cfg.net_charge.enable {
+        let _t = FilterTimer::new(timed, "net_charge");
         let nc = net_charge::compute_net_charge(protein, mask, &cfg.net_charge);
         if let Some(reason) = &nc.reject_reason {
             passes = false;
@@ -255,6 +311,7 @@ pub fn run_geometry_stage(protein: &Protein, mask: &[u8], cfg: &GeometryConfig) 
     }
 
     if cfg.knot.enable {
+        let _t = FilterTimer::new(timed, "knot");
         let k = knot_detection::compute_knot(protein, mask, &cfg.knot);
         if let Some(reason) = &k.reject_reason {
             passes = false;
@@ -264,6 +321,7 @@ pub fn run_geometry_stage(protein: &Protein, mask: &[u8], cfg: &GeometryConfig) 
     }
 
     if cfg.sap.enable {
+        let _t = FilterTimer::new(timed, "sap");
         let s = sap_score::compute_sap_score(protein, mask, &cfg.sap);
         if let Some(reason) = &s.reject_reason {
             passes = false;
@@ -272,14 +330,18 @@ pub fn run_geometry_stage(protein: &Protein, mask: &[u8], cfg: &GeometryConfig) 
         report.sap = Some(s);
     }
 
-    let binder_report = binder_filters::run_binder_filters(protein, mask, None, &cfg.binder);
-    if !binder_report.passes_thresholds {
-        passes = false;
-        reject_reasons.extend(binder_report.reject_reasons.iter().cloned());
+    if cfg.binder.enable {
+        let _t = FilterTimer::new(timed, "binder");
+        let binder_report = binder_filters::run_binder_filters(protein, mask, None, &cfg.binder);
+        if !binder_report.passes_thresholds {
+            passes = false;
+            reject_reasons.extend(binder_report.reject_reasons.iter().cloned());
+        }
+        report.binder = Some(binder_report);
     }
-    report.binder = Some(binder_report);
 
     if cfg.topo_fragility.enable {
+        let _t = FilterTimer::new(timed, "topo_fragility");
         let tf = topo_fragility::compute_topo_fragility(protein, &cfg.topo_fragility);
         if let Some(reason) = &tf.reject_reason {
             passes = false;
@@ -289,26 +351,31 @@ pub fn run_geometry_stage(protein: &Protein, mask: &[u8], cfg: &GeometryConfig) 
     }
 
     if cfg.graph_invariants.enable {
+        let _t = FilterTimer::new(timed, "graph_invariants");
         let gi = graph_invariants::compute(protein, &cfg.graph_invariants);
         report.graph_invariants = Some(gi);
     }
 
-    let risk_report = binder_risk_axes::run_binder_risk_axes(
-        protein,
-        mask,
-        None,
-        None,
-        None,
-        None,
-        &cfg.binder_risk,
-    );
-    if !risk_report.passes_thresholds {
-        passes = false;
-        reject_reasons.extend(risk_report.reject_reasons.iter().cloned());
+    if cfg.binder_risk.enable {
+        let _t = FilterTimer::new(timed, "binder_risk");
+        let risk_report = binder_risk_axes::run_binder_risk_axes(
+            protein,
+            mask,
+            None,
+            None,
+            None,
+            None,
+            &cfg.binder_risk,
+        );
+        if !risk_report.passes_thresholds {
+            passes = false;
+            reject_reasons.extend(risk_report.reject_reasons.iter().cloned());
+        }
+        report.binder_risk = Some(risk_report);
     }
-    report.binder_risk = Some(risk_report);
 
     if cfg.ramachandran.enable {
+        let _t = FilterTimer::new(timed, "ramachandran");
         let rama = ramachandran::compute_ramachandran(protein, mask, &cfg.ramachandran);
         if let Some(reason) = &rama.reject_reason {
             passes = false;
@@ -320,6 +387,37 @@ pub fn run_geometry_stage(protein: &Protein, mask: &[u8], cfg: &GeometryConfig) 
     report.passes_thresholds = passes;
     report.reject_reasons = reject_reasons;
     report
+}
+
+fn stats_enabled() -> bool {
+    crate::core::stats::enabled()
+}
+
+/// Prints `  geometry/<name>: <ms>` to stderr when dropped, if armed.
+struct FilterTimer {
+    name: &'static str,
+    start: Option<std::time::Instant>,
+}
+
+impl FilterTimer {
+    fn new(armed: bool, name: &'static str) -> Self {
+        Self {
+            name,
+            start: armed.then(std::time::Instant::now),
+        }
+    }
+}
+
+impl Drop for FilterTimer {
+    fn drop(&mut self) {
+        if let Some(start) = self.start {
+            eprintln!(
+                "  geometry/{}: {:.3} ms",
+                self.name,
+                start.elapsed().as_secs_f64() * 1000.0
+            );
+        }
+    }
 }
 
 #[cfg(test)]

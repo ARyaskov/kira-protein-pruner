@@ -1,4 +1,5 @@
 use anyhow::{Context, Result, anyhow};
+use rayon::prelude::*;
 use serde::Serialize;
 use std::cmp::Ordering;
 use std::fs::File;
@@ -23,8 +24,19 @@ pub struct SalvageScore {
 
 #[derive(Debug, Serialize, Clone)]
 pub struct SalvageCandidate {
-    #[serde(rename = "chain", serialize_with = "serialize_chain_id")]
+    /// Internal dense chain index; not part of the report.
+    #[serde(skip)]
     pub chain_id: u8,
+    /// Author chain label as written in the input (`A`, `H`, `AB` …).
+    pub chain: String,
+    /// Author residue number of the first residue, insertion code included.
+    pub auth_start: String,
+    /// Author residue number of the last residue, insertion code included.
+    pub auth_end: String,
+    /// Index of the first residue in the whole protein; not part of the
+    /// report, used to write the candidate's coordinates out.
+    #[serde(skip)]
+    pub global_start: usize,
     pub start_res: usize,
     pub end_res: usize,
     pub kept_residues: usize,
@@ -147,57 +159,61 @@ impl Stage for Stage3SalvageCandidates {
             return Err(anyhow!("missing bad-region masks"));
         }
 
-        for idx in 0..batch.proteins.len() {
-            let protein = &batch.proteins[idx];
-            let mask = &batch.bad_masks[idx];
-            let labels = batch
-                .secondary_labels
-                .get(idx)
-                .and_then(|val| val.as_deref());
-            let contact_graph = batch
-                .contact_graph_chain
-                .get(idx)
-                .and_then(|val| val.as_deref());
-            let emit_stats = std::env::var("KIRA_PROTEIN_PRUNER_STATS").is_ok();
-            let start = std::time::Instant::now();
-            let mut candidates = collect_candidates(
-                protein,
-                mask,
-                self.min_len,
-                self.rg_min_mult,
-                self.rg_max_mult,
-                self.min_contacts,
-                self.max_fragments,
-                self.min_helix_len,
-                self.min_strand_len,
-                self.max_loop_fraction,
-                self.min_loop_fraction,
-                self.min_hlh,
-                self.long_loop_min_len,
-                self.target_len,
-                self.min_score,
-                self.domain_min_residues,
-                self.domain_min_density,
-                self.enable_stage3_0,
-                self.enable_stage3_1,
-                self.enable_stage3_2,
-                self.enable_stage3_3,
-                self.enable_stage4_0,
-                self.allow_multidomain,
-                labels,
-                contact_graph,
-                self.geometry_config.as_ref(),
-                self.interface_config.as_ref(),
-            )?;
-            if emit_stats {
-                eprintln!(
-                    "stage3_salvage: {:.3} ms (labels: {}, graph: {})",
-                    start.elapsed().as_secs_f64() * 1000.0,
-                    labels.is_some(),
-                    contact_graph.is_some()
-                );
-            }
+        // Candidate collection is independent per protein; a batch runs
+        // it in parallel and the per-protein bookkeeping below stays in
+        // input order.
+        let emit_stats = crate::core::stats::enabled();
+        let collected: Vec<Result<Vec<SalvageCandidate>>> = (0..batch.proteins.len())
+            .into_par_iter()
+            .map(|idx| {
+                let labels = batch
+                    .secondary_labels
+                    .get(idx)
+                    .and_then(|val| val.as_deref());
+                let start = std::time::Instant::now();
+                let candidates = collect_candidates(
+                    &batch.proteins[idx],
+                    &batch.bad_masks[idx],
+                    self.min_len,
+                    self.rg_min_mult,
+                    self.rg_max_mult,
+                    self.min_contacts,
+                    self.max_fragments,
+                    self.min_helix_len,
+                    self.min_strand_len,
+                    self.max_loop_fraction,
+                    self.min_loop_fraction,
+                    self.min_hlh,
+                    self.long_loop_min_len,
+                    self.target_len,
+                    self.min_score,
+                    self.domain_min_residues,
+                    self.domain_min_density,
+                    self.enable_stage3_0,
+                    self.enable_stage3_1,
+                    self.enable_stage3_2,
+                    self.enable_stage3_3,
+                    self.enable_stage4_0,
+                    self.allow_multidomain,
+                    labels,
+                    self.geometry_config.as_ref(),
+                    self.interface_config.as_ref(),
+                )?;
+                if emit_stats {
+                    eprintln!(
+                        "stage3_salvage: {:.3} ms ({} candidates, labels: {})",
+                        start.elapsed().as_secs_f64() * 1000.0,
+                        candidates.len(),
+                        labels.is_some()
+                    );
+                }
+                Ok(candidates)
+            })
+            .collect();
 
+        for (idx, collected) in collected.into_iter().enumerate() {
+            let protein = &batch.proteins[idx];
+            let mut candidates = collected?;
             candidates.sort_by(|a, b| {
                 b.salvage_score
                     .score
@@ -246,6 +262,57 @@ impl Stage for Stage3SalvageCandidates {
     }
 }
 
+/// Contact cutoff for the per-segment graph, matching the rest of the
+/// pipeline.
+const SEGMENT_CONTACT_CUTOFF: f32 = 8.0;
+
+/// One candidate segment, located before any analysis runs.
+struct Segment {
+    chain_id: u8,
+    /// Index of the segment's first residue in the whole protein.
+    global_start: usize,
+    /// Index of the segment's first residue within its chain.
+    chain_offset: usize,
+    len: usize,
+}
+
+/// Finds the maximal runs of unmasked residues inside each chain.
+fn find_segments(protein: &crate::core::Protein, mask: &[u8], min_len: usize) -> Vec<Segment> {
+    let n = protein.n_res;
+    let mut out = Vec::new();
+    let mut chain_start = 0usize;
+    while chain_start < n {
+        let chain_id = protein.chain_id[chain_start];
+        let mut chain_end = chain_start + 1;
+        while chain_end < n && protein.chain_id[chain_end] == chain_id {
+            chain_end += 1;
+        }
+        let mut i = chain_start;
+        while i < chain_end {
+            if mask[i] != 0 {
+                i += 1;
+                continue;
+            }
+            let seg_start = i;
+            while i < chain_end && mask[i] == 0 {
+                i += 1;
+            }
+            let len = i - seg_start;
+            if len >= min_len {
+                out.push(Segment {
+                    chain_id,
+                    global_start: seg_start,
+                    chain_offset: seg_start - chain_start,
+                    len,
+                });
+            }
+        }
+        chain_start = chain_end;
+    }
+    out
+}
+
+#[allow(clippy::too_many_arguments)]
 fn collect_candidates(
     protein: &crate::core::Protein,
     mask: &[u8],
@@ -271,224 +338,257 @@ fn collect_candidates(
     enable_stage4_0: bool,
     allow_multidomain: bool,
     labels: Option<&[u8]>,
-    contact_graph: Option<&[Vec<usize>]>,
     geometry_config: Option<&GeometryConfig>,
     interface_config: Option<&InterfaceConfig>,
 ) -> Result<Vec<SalvageCandidate>> {
     if mask.len() != protein.n_res {
         return Err(anyhow!("bad mask length mismatch"));
     }
-    let mut out = Vec::new();
 
-    let mut chain_start = 0usize;
-    while chain_start < protein.n_res {
-        let chain_id = protein.chain_id[chain_start];
-        let mut chain_end = chain_start + 1;
-        while chain_end < protein.n_res && protein.chain_id[chain_end] == chain_id {
-            chain_end += 1;
-        }
+    let segments = find_segments(protein, mask, min_len);
 
-        let mut i = chain_start;
-        while i < chain_end {
-            if mask[i] != 0 {
-                i += 1;
-                continue;
-            }
-            let seg_start = i;
-            let mut seg_len = 1usize;
-            i += 1;
-            while i < chain_end && mask[i] == 0 {
-                seg_len += 1;
-                i += 1;
-            }
-            if seg_len < min_len {
-                continue;
-            }
-
-            let mut seg_mask = vec![1u8; protein.n_res];
-            for idx in seg_start..(seg_start + seg_len) {
-                seg_mask[idx] = 0;
-            }
-
-            let mut stage2_1 = crate::pipeline::domain::compute_domain_stats(
+    // Each segment is analysed independently on its own slice, so the work
+    // parallelises with no shared state.
+    let results: Vec<Result<Option<SalvageCandidate>>> = segments
+        .par_iter()
+        .map(|seg| {
+            analyse_segment(
                 protein,
-                seg_mask.as_slice(),
-                domain_min_residues,
-                domain_min_density,
-            )?;
-            shift_domain_stats(&mut stage2_1, seg_start - chain_start);
-            if !allow_multidomain && stage2_1.domain_count > 1 {
-                continue;
-            }
-
-            let (stage2, _reject_reason) = crate::pipeline::topology_basic::compute_topology_stats(
-                protein,
-                seg_mask.as_slice(),
+                seg,
                 rg_min_mult,
                 rg_max_mult,
                 min_contacts,
                 max_fragments,
-                contact_graph,
-            )?;
-
-            let (stage2_5, _reject_reason) = if let Some(labels) = labels {
-                crate::pipeline::secondary::compute_secondary_stats_from_labels(
-                    protein,
-                    seg_mask.as_slice(),
-                    labels,
-                    min_helix_len,
-                    min_strand_len,
-                    max_loop_fraction,
-                    min_hlh,
-                    long_loop_min_len,
-                )?
-            } else {
-                crate::pipeline::secondary::compute_secondary_stats(
-                    protein,
-                    seg_mask.as_slice(),
-                    min_helix_len,
-                    min_strand_len,
-                    max_loop_fraction,
-                    min_hlh,
-                    long_loop_min_len,
-                )?
-            };
-
-            let mut stage2_2 = crate::pipeline::flexible::compute_flexible_stats(
-                protein,
-                seg_mask.as_slice(),
                 min_helix_len,
                 min_strand_len,
-            )?;
-            shift_flexible_stats(&mut stage2_2, seg_start - chain_start);
-
-            let stage2_3 = crate::pipeline::stability::compute_stability_stats(
-                protein,
-                seg_mask.as_slice(),
-                &stage2,
-                &stage2_5,
-            )?;
-
-            let stage2_4 = crate::pipeline::designability::compute_designability_stats(
-                &stage2_1, &stage2_3, &stage2_5,
-            );
-
-            let stage3_0 = if enable_stage3_0 {
-                Some(
-                    crate::pipeline::interface::compute_interface_stats_with_graph(
-                        protein,
-                        seg_mask.as_slice(),
-                        contact_graph,
-                        interface_config,
-                    )?,
-                )
-            } else {
-                None
-            };
-            let stage3_1 = if enable_stage3_1 {
-                Some(crate::pipeline::packing::compute_packing_stats(
-                    protein,
-                    seg_mask.as_slice(),
-                )?)
-            } else {
-                None
-            };
-            let stage3_2 = if enable_stage3_2 {
-                Some(crate::pipeline::symmetry::compute_symmetry_stats(
-                    protein,
-                    seg_mask.as_slice(),
-                )?)
-            } else {
-                None
-            };
-            let stage3_3 = if enable_stage3_3 {
-                Some(crate::pipeline::motif::compute_motif_stats(
-                    protein,
-                    seg_mask.as_slice(),
-                    min_helix_len,
-                    min_strand_len,
-                )?)
-            } else {
-                None
-            };
-            let stage4_0 = if enable_stage4_0 {
-                match (&stage3_0, &stage3_1, &stage3_3) {
-                    (Some(interface), Some(packing), Some(motif)) => {
-                        Some(crate::pipeline::verdict::compute_mode_verdicts(
-                            &stage2_5, &stage2_3, interface, packing, motif,
-                        ))
-                    }
-                    _ => None,
-                }
-            } else {
-                None
-            };
-
-            let score = compute_salvage_score(
-                seg_len,
-                target_len,
-                stage2.contacts_per_residue,
-                stage2_5.loop_fraction,
-                stage2.largest_fragment_fraction,
                 max_loop_fraction,
                 min_loop_fraction,
-            );
+                min_hlh,
+                long_loop_min_len,
+                target_len,
+                min_score,
+                domain_min_residues,
+                domain_min_density,
+                enable_stage3_0,
+                enable_stage3_1,
+                enable_stage3_2,
+                enable_stage3_3,
+                enable_stage4_0,
+                allow_multidomain,
+                labels,
+                geometry_config,
+                interface_config,
+            )
+        })
+        .collect();
 
-            if let Some(min_score) = min_score {
-                if score.score < min_score {
-                    continue;
-                }
-            }
-
-            let geometry =
-                geometry_config.map(|cfg| run_geometry_stage(protein, seg_mask.as_slice(), cfg));
-
-            out.push(SalvageCandidate {
-                chain_id,
-                start_res: seg_start - chain_start,
-                end_res: seg_start - chain_start + seg_len - 1,
-                kept_residues: seg_len,
-                stage2,
-                stage2_1,
-                stage2_5,
-                stage2_2,
-                stage2_3,
-                stage2_4,
-                stage3_0,
-                stage3_1,
-                stage3_2,
-                stage3_3,
-                stage4_0,
-                stage4_1: None,
-                geometry,
-                salvage_score: score,
-            });
+    let mut out = Vec::with_capacity(results.len());
+    for r in results {
+        if let Some(candidate) = r? {
+            out.push(candidate);
         }
-
-        chain_start = chain_end;
     }
-
     Ok(out)
 }
 
-fn shift_domain_stats(stats: &mut Stage2DomainStats, offset: usize) {
-    if offset == 0 {
-        return;
-    }
-    for domain in &mut stats.domains {
-        domain.start_res = domain.start_res.saturating_sub(offset);
-        domain.end_res = domain.end_res.saturating_sub(offset);
-    }
-}
+/// Analyses one segment on a slice of the protein.
+///
+/// The cheap stages run first and the score gate is applied before the
+/// expensive ones: `min_score` used to be checked only after domain
+/// detection, interface analysis, packing, symmetry, motifs and the whole
+/// geometry suite had already run on a candidate that was then thrown away.
+#[allow(clippy::too_many_arguments)]
+fn analyse_segment(
+    protein: &crate::core::Protein,
+    seg: &Segment,
+    rg_min_mult: f32,
+    rg_max_mult: f32,
+    min_contacts: f32,
+    max_fragments: usize,
+    min_helix_len: usize,
+    min_strand_len: usize,
+    max_loop_fraction: f32,
+    min_loop_fraction: f32,
+    min_hlh: usize,
+    long_loop_min_len: usize,
+    target_len: usize,
+    min_score: Option<f32>,
+    domain_min_residues: usize,
+    domain_min_density: f32,
+    enable_stage3_0: bool,
+    enable_stage3_1: bool,
+    enable_stage3_2: bool,
+    enable_stage3_3: bool,
+    enable_stage4_0: bool,
+    allow_multidomain: bool,
+    labels: Option<&[u8]>,
+    geometry_config: Option<&GeometryConfig>,
+    interface_config: Option<&InterfaceConfig>,
+) -> Result<Option<SalvageCandidate>> {
+    let sub = protein.slice(seg.global_start, seg.len);
+    let sub_mask = vec![0u8; sub.n_res];
+    let sub_labels: Option<Vec<u8>> = labels.and_then(|l| {
+        if l.len() == protein.n_res {
+            Some(l[seg.global_start..seg.global_start + seg.len].to_vec())
+        } else {
+            None
+        }
+    });
+    // One grid-built graph per segment, shared by every stage that wants it.
+    let graph = crate::core::contact_graph::build_contact_graph(
+        &sub,
+        &sub_mask,
+        SEGMENT_CONTACT_CUTOFF,
+    );
 
-fn shift_flexible_stats(stats: &mut Stage2FlexibleStats, offset: usize) {
-    if offset == 0 {
-        return;
+    // --- cheap stages, needed for the score ---------------------------
+    let (stage2, _) = crate::pipeline::topology_basic::compute_topology_stats(
+        &sub,
+        &sub_mask,
+        rg_min_mult,
+        rg_max_mult,
+        min_contacts,
+        max_fragments,
+        Some(&graph),
+    )?;
+
+    let (stage2_5, _) = match sub_labels.as_deref() {
+        Some(l) => crate::pipeline::secondary::compute_secondary_stats_from_labels(
+            &sub,
+            &sub_mask,
+            l,
+            min_helix_len,
+            min_strand_len,
+            max_loop_fraction,
+            min_hlh,
+            long_loop_min_len,
+        )?,
+        None => crate::pipeline::secondary::compute_secondary_stats(
+            &sub,
+            &sub_mask,
+            min_helix_len,
+            min_strand_len,
+            max_loop_fraction,
+            min_hlh,
+            long_loop_min_len,
+        )?,
+    };
+
+    let score = compute_salvage_score(
+        seg.len,
+        target_len,
+        stage2.contacts_per_residue,
+        stage2_5.loop_fraction,
+        stage2.largest_fragment_fraction,
+        max_loop_fraction,
+        min_loop_fraction,
+    );
+    if let Some(min_score) = min_score {
+        if score.score < min_score {
+            return Ok(None);
+        }
     }
-    for region in &mut stats.flexible_regions {
-        region.start_res = region.start_res.saturating_sub(offset);
-        region.end_res = region.end_res.saturating_sub(offset);
+
+    // --- domain detection and the multi-domain filter ------------------
+    let stage2_1 = crate::pipeline::domain::compute_domain_stats_with_graph(
+        &sub,
+        &sub_mask,
+        &graph,
+        domain_min_residues,
+        domain_min_density,
+    )?;
+    if !allow_multidomain && stage2_1.domain_count > 1 {
+        return Ok(None);
     }
+
+    // --- the rest ------------------------------------------------------
+    let stage2_2 =
+        crate::pipeline::flexible::compute_flexible_stats_with_graph(
+            &sub,
+            &sub_mask,
+            &graph,
+            sub_labels.as_deref(),
+            min_helix_len,
+            min_strand_len,
+        )?;
+    let stage2_3 =
+        crate::pipeline::stability::compute_stability_stats(&sub, &sub_mask, &stage2, &stage2_5)?;
+    let stage2_4 =
+        crate::pipeline::designability::compute_designability_stats(&stage2_1, &stage2_3, &stage2_5);
+
+    let stage3_0 = if enable_stage3_0 {
+        Some(crate::pipeline::interface::compute_interface_stats_with_graph(
+            &sub,
+            &sub_mask,
+            Some(&graph),
+            interface_config,
+        )?)
+    } else {
+        None
+    };
+    let stage3_1 = if enable_stage3_1 {
+        Some(crate::pipeline::packing::compute_packing_stats(&sub, &sub_mask)?)
+    } else {
+        None
+    };
+    let stage3_2 = if enable_stage3_2 {
+        Some(crate::pipeline::symmetry::compute_symmetry_stats(&sub, &sub_mask)?)
+    } else {
+        None
+    };
+    let stage3_3 = if enable_stage3_3 {
+        Some(crate::pipeline::motif::compute_motif_stats(
+            &sub,
+            &sub_mask,
+            sub_labels.as_deref(),
+            min_helix_len,
+            min_strand_len,
+        )?)
+    } else {
+        None
+    };
+    let stage4_0 = if enable_stage4_0 {
+        match (&stage3_0, &stage3_1, &stage3_3) {
+            (Some(interface), Some(packing), Some(motif)) => {
+                Some(crate::pipeline::verdict::compute_mode_verdicts(
+                    &stage2_5, &stage2_3, interface, packing, motif,
+                ))
+            }
+            _ => None,
+        }
+    } else {
+        None
+    };
+
+    let geometry = geometry_config.map(|cfg| run_geometry_stage(&sub, &sub_mask, cfg));
+
+    Ok(Some(SalvageCandidate {
+        chain_id: seg.chain_id,
+        chain: sub.chain_label_of(seg.chain_id),
+        auth_start: sub.auth_residue(0),
+        auth_end: sub.auth_residue(sub.n_res.saturating_sub(1)),
+        global_start: seg.global_start,
+        // Reported positions stay relative to the chain, as before; the
+        // per-stage spans inside are relative to the segment because they
+        // were computed on the slice.
+        start_res: seg.chain_offset,
+        end_res: seg.chain_offset + seg.len - 1,
+        kept_residues: seg.len,
+        stage2,
+        stage2_1,
+        stage2_5,
+        stage2_2,
+        stage2_3,
+        stage2_4,
+        stage3_0,
+        stage3_1,
+        stage3_2,
+        stage3_3,
+        stage4_0,
+        stage4_1: None,
+        geometry,
+        salvage_score: score,
+    }))
 }
 
 fn compute_salvage_score(
@@ -533,11 +633,7 @@ fn emit_candidates(
     for (rank, cand) in candidates.iter().enumerate() {
         let filename = format!(
             "{}_chain{}_{}_{}_rank{}.pdb",
-            stem,
-            cand.chain_id as char,
-            cand.start_res + 1,
-            cand.end_res + 1,
-            rank + 1
+            stem, cand.chain, cand.auth_start, cand.auth_end, rank + 1
         );
         let path = dir.join(filename);
         let mut file = File::create(&path).with_context(|| format!("write {}", path.display()))?;
@@ -574,25 +670,22 @@ fn write_candidate_pdb<W: Write>(
     cand: &SalvageCandidate,
 ) -> Result<()> {
     let mut serial = 1usize;
-    let chain_id = cand.chain_id as char;
-    let start = cand.start_res;
-    let end = cand.end_res;
-
-    let mut chain_start = 0usize;
-    while chain_start < protein.n_res {
-        if protein.chain_id[chain_start] == cand.chain_id {
-            break;
-        }
-        chain_start += 1;
-    }
-    if chain_start == protein.n_res {
-        return Err(anyhow!("chain not found for candidate"));
+    // PDB has a single chain column; multi-letter mmCIF labels cannot be
+    // represented, so the first character is written.
+    let chain_id = cand.chain.chars().next().unwrap_or('A');
+    let first = cand.global_start;
+    let last = first + cand.kept_residues;
+    if last > protein.n_res {
+        return Err(anyhow!("candidate range exceeds protein length"));
     }
 
-    for i in start..=end {
-        let idx = chain_start + i;
-        let res_seq = i + 1;
-        let res_name = aa_to_name(protein.aa[idx]);
+    for idx in first..last {
+        // Keep the author numbering so the fragment can be mapped back onto
+        // the input structure (and onto UniProt/annotations) without a
+        // lookup table.
+        let res_seq = protein.auth_seq(idx);
+        let ins_code = protein.ins_code_of(idx).unwrap_or(' ');
+        let res_name = crate::core::residues::three_letter(protein.aa[idx]);
         write_atom(
             out,
             serial,
@@ -600,6 +693,7 @@ fn write_candidate_pdb<W: Write>(
             res_name,
             chain_id,
             res_seq,
+            ins_code,
             protein.n_x[idx],
             protein.n_y[idx],
             protein.n_z[idx],
@@ -612,6 +706,7 @@ fn write_candidate_pdb<W: Write>(
             res_name,
             chain_id,
             res_seq,
+            ins_code,
             protein.ca_x[idx],
             protein.ca_y[idx],
             protein.ca_z[idx],
@@ -624,6 +719,7 @@ fn write_candidate_pdb<W: Write>(
             res_name,
             chain_id,
             res_seq,
+            ins_code,
             protein.c_x[idx],
             protein.c_y[idx],
             protein.c_z[idx],
@@ -636,6 +732,7 @@ fn write_candidate_pdb<W: Write>(
             res_name,
             chain_id,
             res_seq,
+            ins_code,
             protein.o_x[idx],
             protein.o_y[idx],
             protein.o_z[idx],
@@ -652,7 +749,8 @@ fn write_atom<W: Write>(
     name: &str,
     res_name: &str,
     chain_id: char,
-    res_seq: usize,
+    res_seq: i32,
+    ins_code: char,
     x: f32,
     y: f32,
     z: f32,
@@ -660,45 +758,96 @@ fn write_atom<W: Write>(
     if x.is_nan() || y.is_nan() || z.is_nan() {
         return Ok(());
     }
+    // Atom names shorter than four characters start in column 14, so
+    // the element lands in columns 13-14 as parsers expect. Serial numbers
+    // past 99999 and residue numbers past 9999 use hybrid-36, which
+    // PyMOL, ChimeraX, cctbx and Biopython read back.
+    let padded_name = if name.len() < 4 { format!(" {name:<3}") } else { name.to_string() };
+    let element = &name[..1];
     writeln!(
         out,
-        "ATOM  {:>5} {:<4} {:>3} {}{:>4}    {:>8.3}{:>8.3}{:>8.3}  1.00  0.00",
-        serial, name, res_name, chain_id, res_seq, x, y, z
+        "ATOM  {} {padded_name} {:>3} {}{}{}   {:>8.3}{:>8.3}{:>8.3}  1.00  0.00          {:>2}",
+        hybrid36(5, serial as i64),
+        res_name,
+        chain_id,
+        hybrid36(4, res_seq as i64),
+        ins_code,
+        x,
+        y,
+        z,
+        element
     )?;
     Ok(())
 }
 
-fn aa_to_name(aa: u8) -> &'static str {
-    match aa {
-        0 => "ALA",
-        1 => "CYS",
-        2 => "ASP",
-        3 => "GLU",
-        4 => "PHE",
-        5 => "GLY",
-        6 => "HIS",
-        7 => "ILE",
-        8 => "LYS",
-        9 => "LEU",
-        10 => "MET",
-        11 => "ASN",
-        12 => "PRO",
-        13 => "GLN",
-        14 => "ARG",
-        15 => "SER",
-        16 => "THR",
-        17 => "VAL",
-        18 => "TRP",
-        19 => "TYR",
-        _ => "UNK",
+/// Hybrid-36 encoding of `value` in a field of `width` columns: plain
+/// decimal while it fits, then base 36 with an upper-case leading letter,
+/// then lower-case (the cctbx scheme). Values outside all three ranges
+/// are written as `*` so the file is visibly, not silently, wrong.
+fn hybrid36(width: u32, value: i64) -> String {
+    const UPPER: &[u8] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    const LOWER: &[u8] = b"0123456789abcdefghijklmnopqrstuvwxyz";
+    let w = width as usize;
+    if value >= 1 - 10i64.pow(width - 1) && value < 10i64.pow(width) {
+        return format!("{value:>w$}");
     }
+    let block = 26 * 36i64.pow(width - 1);
+    let mut v = value - 10i64.pow(width);
+    let digits = if (0..block).contains(&v) {
+        UPPER
+    } else {
+        v -= block;
+        if (0..block).contains(&v) { LOWER } else { return "*".repeat(w) }
+    };
+    v += 10 * 36i64.pow(width - 1);
+    let mut out = vec![b'0'; w];
+    for slot in out.iter_mut().rev() {
+        *slot = digits[(v % 36) as usize];
+        v /= 36;
+    }
+    String::from_utf8(out).expect("base-36 digits are ASCII")
 }
 
-fn serialize_chain_id<S>(chain_id: &u8, serializer: S) -> Result<S::Ok, S::Error>
-where
-    S: serde::Serializer,
-{
-    let c = *chain_id as char;
-    let s = c.to_string();
-    serializer.serialize_str(&s)
+#[cfg(test)]
+mod writer_tests {
+    use super::hybrid36;
+
+    /// Reference values from the cctbx hybrid-36 test vectors.
+    #[test]
+    fn hybrid36_matches_cctbx() {
+        assert_eq!(hybrid36(4, 0), "   0");
+        assert_eq!(hybrid36(4, 9999), "9999");
+        assert_eq!(hybrid36(4, -999), "-999");
+        assert_eq!(hybrid36(4, 10000), "A000");
+        assert_eq!(hybrid36(4, 10001), "A001");
+        assert_eq!(hybrid36(4, 1223055), "ZZZZ");
+        assert_eq!(hybrid36(4, 1223056), "a000");
+        assert_eq!(hybrid36(4, 2436111), "zzzz");
+        assert_eq!(hybrid36(4, 2436112), "****");
+        assert_eq!(hybrid36(5, 99999), "99999");
+        assert_eq!(hybrid36(5, 100000), "A0000");
+        assert_eq!(hybrid36(5, 43770015), "ZZZZZ");
+        assert_eq!(hybrid36(5, 43770016), "a0000");
+        assert_eq!(hybrid36(5, 87440031), "zzzzz");
+    }
+
+    /// The written line keeps every column where the PDB format puts it,
+    /// including the element symbol, for a residue past 9999.
+    #[test]
+    fn atom_line_has_fixed_columns() {
+        let mut buf = Vec::new();
+        super::write_atom(&mut buf, 123456, "CA", "GLY", 'B', 12345, ' ', 1.0, -2.5, 300.125).unwrap();
+        let line = String::from_utf8(buf).unwrap();
+        let line = line.trim_end_matches('\n');
+        assert_eq!(&line[0..6], "ATOM  ");
+        assert_eq!(&line[6..11], "A0I3K");
+        assert_eq!(&line[12..16], " CA ");
+        assert_eq!(&line[17..20], "GLY");
+        assert_eq!(&line[21..22], "B");
+        assert_eq!(&line[22..26], "A1T5");
+        assert_eq!(&line[30..38], "   1.000");
+        assert_eq!(&line[38..46], "  -2.500");
+        assert_eq!(&line[46..54], " 300.125");
+        assert_eq!(&line[76..78], " C");
+    }
 }

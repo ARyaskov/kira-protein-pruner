@@ -24,7 +24,7 @@ fn helix(n: usize) -> Protein {
     p.o_x = p.c_x.clone();
     p.o_y = p.c_y.iter().map(|v| v + 0.5).collect();
     p.o_z = p.c_z.clone();
-    p.plddt = vec![90.0; n];
+    p.plddt = Some(vec![90.0; n]);
     p.populate_cb();
     p
 }

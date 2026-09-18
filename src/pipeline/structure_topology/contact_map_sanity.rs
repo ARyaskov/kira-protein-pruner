@@ -27,16 +27,16 @@ pub fn compute_contact_map_sanity(
 pub fn compute_contact_map_sanity_with_graph(
     protein: &Protein,
     mask: &[u8],
-    graph: &[Vec<usize>],
+    graph: &crate::core::contact_graph::ContactGraph,
     cfg: &StructureTopologyConfig,
 ) -> ContactMapReport {
     let mut total_contacts = 0usize;
     let mut long_range_contacts = 0usize;
-    for i in 0..graph.len() {
+    for i in 0..graph.n_res() {
         if mask.get(i).copied().unwrap_or(1) != 0 {
             continue;
         }
-        for &j in &graph[i] {
+        for j in graph.neighbors(i) {
             if j > i {
                 total_contacts += 1;
                 if j - i >= cfg.long_range_sep {

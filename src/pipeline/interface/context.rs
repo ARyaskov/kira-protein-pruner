@@ -16,9 +16,10 @@
 //!                              squared distance to the closest cross-chain
 //!                              partner (used by shape complementarity).
 //!
-//! Build cost: one cell-grid (FxHashMap), one O(n + pairs) sweep.
+//! Build cost: one cell list, one half-shell sweep over it.
 
 use crate::core::Protein;
+use crate::core::cell_list::CellList;
 
 #[derive(Debug, Default, Clone)]
 pub struct InterfacePair {
@@ -57,7 +58,8 @@ impl InterfaceContext {
     /// `(i, j)` with `i < j`, different `chain_id`, neither masked, and
     /// CA-CA distance ≤ `cutoff` are kept.
     ///
-    /// Uses a spatial grid (`FxHashMap`) to avoid the naive O(N²) sweep.
+    /// Every candidate pair is examined once, from the cell list's
+    /// half-shell walk.
     pub fn build(protein: &Protein, mask: &[u8], cutoff: f32) -> Self {
         let n = protein.n_res;
         let mut ctx = Self::empty(n, cutoff);
@@ -83,61 +85,44 @@ impl InterfaceContext {
             return ctx;
         }
 
-        let cell_size = cutoff.max(0.1);
         let cutoff2 = cutoff * cutoff;
-        let mut grid: rustc_hash::FxHashMap<(i32, i32, i32), Vec<usize>> =
-            rustc_hash::FxHashMap::default();
-        let mut valid = Vec::with_capacity(n);
-        for i in 0..n {
-            if mask[i] != 0 {
-                continue;
-            }
-            let key = cell_key(
-                protein.ca_x[i],
-                protein.ca_y[i],
-                protein.ca_z[i],
-                cell_size,
-            );
-            grid.entry(key).or_default().push(i);
-            valid.push(i);
-        }
-
-        for &i in &valid {
-            let chain_i = protein.chain_id[i];
-            let ax = protein.ca_x[i];
-            let ay = protein.ca_y[i];
-            let az = protein.ca_z[i];
-            let base = cell_key(ax, ay, az, cell_size);
-            for (dx, dy, dz) in NEIGHBOR_CELLS {
-                let key = (base.0 + dx, base.1 + dy, base.2 + dz);
-                let Some(cell) = grid.get(&key) else { continue };
-                for &j in cell {
-                    if j <= i {
-                        continue;
+        let cells = CellList::build(
+            &protein.ca_x,
+            &protein.ca_y,
+            &protein.ca_z,
+            |i| mask[i] == 0,
+            cutoff.max(0.1),
+        );
+        let chains: Vec<u8> = cells.idx.iter().map(|&j| protein.chain_id[j as usize]).collect();
+        cells.for_each_forward_range(|p, range| {
+            let (ax, ay, az) = (cells.xs[p], cells.ys[p], cells.zs[p]);
+            let chain_p = chains[p];
+            for q in range {
+                if chains[q] == chain_p {
+                    continue;
+                }
+                let dx = cells.xs[q] - ax;
+                let dy = cells.ys[q] - ay;
+                let dz = cells.zs[q] - az;
+                let d2 = dx * dx + dy * dy + dz * dz;
+                if d2 <= cutoff2 {
+                    let (i, j) = (cells.idx[p] as usize, cells.idx[q] as usize);
+                    let (i, j) = if i < j { (i, j) } else { (j, i) };
+                    ctx.pairs.push(InterfacePair { i, j, dist2: d2 });
+                    ctx.interface_mask[i] = true;
+                    ctx.interface_mask[j] = true;
+                    ctx.per_residue_contacts[i] += 1;
+                    ctx.per_residue_contacts[j] += 1;
+                    if d2 < ctx.min_cross_chain_dist2[i] {
+                        ctx.min_cross_chain_dist2[i] = d2;
                     }
-                    if protein.chain_id[j] == chain_i {
-                        continue;
-                    }
-                    let dx = protein.ca_x[j] - ax;
-                    let dy = protein.ca_y[j] - ay;
-                    let dz = protein.ca_z[j] - az;
-                    let d2 = dx * dx + dy * dy + dz * dz;
-                    if d2 <= cutoff2 {
-                        ctx.pairs.push(InterfacePair { i, j, dist2: d2 });
-                        ctx.interface_mask[i] = true;
-                        ctx.interface_mask[j] = true;
-                        ctx.per_residue_contacts[i] += 1;
-                        ctx.per_residue_contacts[j] += 1;
-                        if d2 < ctx.min_cross_chain_dist2[i] {
-                            ctx.min_cross_chain_dist2[i] = d2;
-                        }
-                        if d2 < ctx.min_cross_chain_dist2[j] {
-                            ctx.min_cross_chain_dist2[j] = d2;
-                        }
+                    if d2 < ctx.min_cross_chain_dist2[j] {
+                        ctx.min_cross_chain_dist2[j] = d2;
                     }
                 }
             }
-        }
+        });
+        ctx.pairs.sort_unstable_by_key(|p| (p.i, p.j));
 
         ctx
     }
@@ -150,35 +135,6 @@ impl InterfaceContext {
         self.interface_mask.iter().filter(|&&b| b).count()
     }
 }
-
-#[inline]
-fn cell_key(x: f32, y: f32, z: f32, cell: f32) -> (i32, i32, i32) {
-    (
-        (x / cell).floor() as i32,
-        (y / cell).floor() as i32,
-        (z / cell).floor() as i32,
-    )
-}
-
-const NEIGHBOR_CELLS: [(i32, i32, i32); 27] = {
-    let mut cells = [(0i32, 0i32, 0i32); 27];
-    let mut idx = 0usize;
-    let mut dx = -1i32;
-    while dx <= 1 {
-        let mut dy = -1i32;
-        while dy <= 1 {
-            let mut dz = -1i32;
-            while dz <= 1 {
-                cells[idx] = (dx, dy, dz);
-                idx += 1;
-                dz += 1;
-            }
-            dy += 1;
-        }
-        dx += 1;
-    }
-    cells
-};
 
 #[cfg(test)]
 #[path = "context_tests.rs"]

@@ -15,8 +15,15 @@ pub enum FlexibleClass {
 
 #[derive(Debug, Serialize, Clone)]
 pub struct FlexibleRegion {
-    #[serde(rename = "chain", serialize_with = "serialize_chain_id")]
+    /// Internal dense chain index; not part of the report.
+    #[serde(skip)]
     pub chain_id: u8,
+    /// Author chain label as written in the input (`A`, `H`, `AB` …).
+    pub chain: String,
+    /// Author residue number of the first residue, insertion code included.
+    pub auth_start: String,
+    /// Author residue number of the last residue, insertion code included.
+    pub auth_end: String,
     pub start_res: usize,
     pub end_res: usize,
     pub class: FlexibleClass,
@@ -62,6 +69,7 @@ impl Stage for Stage2Flexible {
         }
 
         for idx in 0..batch.proteins.len() {
+            let labels = batch.ensure_secondary(idx).labels.clone();
             let protein = batch.proteins[idx].clone();
             let mask = batch.bad_masks[idx].clone();
             let graph = batch
@@ -71,6 +79,7 @@ impl Stage for Stage2Flexible {
                 &protein,
                 &mask,
                 &graph,
+                Some(&labels),
                 self.min_helix_len,
                 self.min_strand_len,
             )?;
@@ -81,7 +90,8 @@ impl Stage for Stage2Flexible {
     }
 }
 
-/// Legacy entry point — builds the contact graph itself.
+/// Builds the contact graph itself; the stage passes the batch cache.
+#[cfg(test)]
 pub(crate) fn compute_flexible_stats(
     protein: &crate::core::Protein,
     mask: &[u8],
@@ -92,7 +102,7 @@ pub(crate) fn compute_flexible_stats(
         return Err(anyhow!("bad mask length mismatch"));
     }
     let graph = crate::core::contact_graph::build_contact_graph(protein, mask, CONTACT_CUTOFF);
-    compute_flexible_stats_with_graph(protein, mask, &graph, min_helix_len, min_strand_len)
+    compute_flexible_stats_with_graph(protein, mask, &graph, None, min_helix_len, min_strand_len)
 }
 
 /// Preferred entry point: uses a pre-built CA-CA contact graph from the
@@ -101,25 +111,36 @@ pub(crate) fn compute_flexible_stats(
 pub(crate) fn compute_flexible_stats_with_graph(
     protein: &crate::core::Protein,
     mask: &[u8],
-    graph: &[Vec<usize>],
+    graph: &crate::core::contact_graph::ContactGraph,
+    // Precomputed secondary-structure labels for this protein and mask.
+    // `None` recomputes them; the stage passes the batch's cached
+    // assignment so DSSP runs once per input rather than once per stage.
+    labels: Option<&[u8]>,
     min_helix_len: usize,
     min_strand_len: usize,
 ) -> Result<Stage2FlexibleStats> {
     if mask.len() != protein.n_res {
         return Err(anyhow!("bad mask length mismatch"));
     }
-    let labels = crate::pipeline::secondary::compute_secondary_labels(protein, mask);
+    let owned;
+    let labels: &[u8] = match labels {
+        Some(l) if l.len() == protein.n_res => l,
+        _ => {
+            owned = crate::pipeline::secondary::compute_secondary_labels(protein, mask);
+            &owned
+        }
+    };
     let effective_labels = crate::pipeline::secondary::apply_secondary_thresholds(
         protein,
         mask,
-        &labels,
+        labels,
         min_helix_len,
         min_strand_len,
     );
     let loops = crate::pipeline::secondary::collect_loop_segments_with_thresholds(
         protein,
         mask,
-        &labels,
+        labels,
         min_helix_len,
         min_strand_len,
     );
@@ -131,7 +152,7 @@ pub(crate) fn compute_flexible_stats_with_graph(
 
     for seg in loops {
         let (contacts_total, contacts_left, contacts_right) =
-            loop_contacts(&graph, &effective_labels, seg.start_res, seg.end_res);
+            loop_contacts(graph, &effective_labels, seg.start_res, seg.end_res);
         let len = seg.length as f32;
         let contact_density = if len > 0.0 {
             contacts_total as f32 / len
@@ -171,6 +192,11 @@ pub(crate) fn compute_flexible_stats_with_graph(
 
         flexible_regions.push(FlexibleRegion {
             chain_id: seg.chain_id,
+            chain: protein.chain_label_of(seg.chain_id),
+            // `seg.start_res` is a global index at this point; salvage may
+            // shift the numeric fields later, the author labels stay put.
+            auth_start: protein.auth_residue(seg.start_res),
+            auth_end: protein.auth_residue(seg.end_res),
             start_res: seg.start_res,
             end_res: seg.end_res,
             class,
@@ -186,7 +212,7 @@ pub(crate) fn compute_flexible_stats_with_graph(
 }
 
 fn loop_contacts(
-    graph: &[Vec<usize>],
+    graph: &crate::core::contact_graph::ContactGraph,
     labels: &[u8],
     start: usize,
     end: usize,
@@ -195,7 +221,7 @@ fn loop_contacts(
     let mut left = 0usize;
     let mut right = 0usize;
     for i in start..=end {
-        for &j in &graph[i] {
+        for j in graph.neighbors(i) {
             if labels[j] == 0 {
                 continue;
             }
@@ -208,13 +234,4 @@ fn loop_contacts(
         }
     }
     (total, left, right)
-}
-
-fn serialize_chain_id<S>(chain_id: &u8, serializer: S) -> Result<S::Ok, S::Error>
-where
-    S: serde::Serializer,
-{
-    let c = *chain_id as char;
-    let s = c.to_string();
-    serializer.serialize_str(&s)
 }

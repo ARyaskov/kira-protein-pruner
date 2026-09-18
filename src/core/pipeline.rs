@@ -1,4 +1,5 @@
 use anyhow::Result;
+use rayon::prelude::*;
 use serde::Serialize;
 use std::path::PathBuf;
 use std::time::Instant;
@@ -15,9 +16,13 @@ pub struct Batch {
     /// `contact_graph_chain_cutoff[i]` stores the cutoff used to build
     /// `contact_graph_chain[i]`; if a consumer requests a different cutoff
     /// we rebuild rather than returning a stale graph.
-    pub contact_graph_chain: Vec<Option<Vec<Vec<usize>>>>,
+    pub contact_graph_chain: Vec<Option<crate::core::contact_graph::ContactGraph>>,
     pub contact_graph_chain_cutoff: Vec<f32>,
     pub secondary_labels: Vec<Option<Vec<u8>>>,
+    /// Per-protein cached secondary-structure assignment. Four stages need
+    /// the same answer and used to each compute their own. Populated on
+    /// first use via [`Batch::ensure_secondary`].
+    pub secondary_assignment: Vec<Option<crate::pipeline::secondary::SecondaryAssignment>>,
 }
 
 impl Batch {
@@ -25,27 +30,70 @@ impl Batch {
         Self::default()
     }
 
-    /// Return the cached intra-chain CA-CA contact graph for protein `idx`,
-    /// building it on demand if absent or if the cached cutoff differs from
-    /// `cutoff`. The graph is then stored in `contact_graph_chain[idx]` for
-    /// later stages to reuse.
+    /// The secondary-structure assignment for protein `idx`, computed once
+    /// and shared by every stage that needs it.
     ///
-    /// This eliminates a previous O(N²) regression where six downstream
-    /// stages each rebuilt the same graph from scratch even though the
-    /// `Batch` already had a cache slot for it.
+    /// The first request of a batch fills the cache for every protein in
+    /// parallel, so the stages that walk the batch one protein at a time
+    /// find their answers ready.
+    pub fn ensure_secondary(
+        &mut self,
+        idx: usize,
+    ) -> &crate::pipeline::secondary::SecondaryAssignment {
+        let n = self.proteins.len();
+        if self.secondary_assignment.len() != n {
+            self.secondary_assignment.resize_with(n, || None);
+        }
+        if n > 1 && self.secondary_assignment.iter().all(|a| a.is_none()) {
+            let proteins = &self.proteins;
+            let masks = &self.bad_masks;
+            let all: Vec<_> = (0..n)
+                .into_par_iter()
+                .map(|i| Some(crate::pipeline::secondary::assign_secondary(&proteins[i], &masks[i])))
+                .collect();
+            self.secondary_assignment = all;
+        }
+        if self.secondary_assignment[idx].is_none() {
+            let assignment = crate::pipeline::secondary::assign_secondary(
+                &self.proteins[idx],
+                &self.bad_masks[idx],
+            );
+            self.secondary_assignment[idx] = Some(assignment);
+        }
+        self.secondary_assignment[idx]
+            .as_ref()
+            .expect("just populated")
+    }
+
+    /// The intra-chain CA-CA contact graph for protein `idx`, built on
+    /// demand and rebuilt when a caller asks for a different cutoff. As with
+    /// [`Batch::ensure_secondary`], the first request of a batch builds the
+    /// graphs of every protein in parallel.
     pub fn ensure_contact_graph_chain(
         &mut self,
         idx: usize,
         protein: &Protein,
         mask: &[u8],
         cutoff: f32,
-    ) -> &Vec<Vec<usize>> {
+    ) -> &crate::core::contact_graph::ContactGraph {
         let n = self.proteins.len();
         if self.contact_graph_chain.len() != n {
             self.contact_graph_chain = vec![None; n];
         }
         if self.contact_graph_chain_cutoff.len() != n {
             self.contact_graph_chain_cutoff = vec![0.0; n];
+        }
+        if n > 1 && self.bad_masks.len() == n && self.contact_graph_chain.iter().all(|g| g.is_none()) {
+            let proteins = &self.proteins;
+            let masks = &self.bad_masks;
+            let all: Vec<_> = (0..n)
+                .into_par_iter()
+                .map(|i| {
+                    Some(crate::core::contact_graph::build_contact_graph(&proteins[i], &masks[i], cutoff))
+                })
+                .collect();
+            self.contact_graph_chain = all;
+            self.contact_graph_chain_cutoff = vec![cutoff; n];
         }
         let needs_rebuild = match &self.contact_graph_chain[idx] {
             None => true,
@@ -64,6 +112,19 @@ impl Batch {
 #[derive(Debug, Serialize, Default)]
 pub struct RunReport {
     pub entries: Vec<RunEntry>,
+    /// Inputs that could not be parsed. They have no entry and do not stop
+    /// the rest of the batch.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub failed: Vec<FailedInput>,
+    /// Version, command line, input hashes and effective settings.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub provenance: Option<crate::core::provenance::Provenance>,
+}
+
+#[derive(Debug, Serialize, Clone)]
+pub struct FailedInput {
+    pub input: String,
+    pub error: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -116,7 +177,7 @@ impl Pipeline {
     pub fn run(&self, inputs: &[PathBuf]) -> Result<(Batch, RunReport)> {
         let mut batch = Batch::new();
         let mut report = RunReport::default();
-        let emit_stats = std::env::var("KIRA_PROTEIN_PRUNER_STATS").is_ok();
+        let emit_stats = crate::core::stats::enabled();
         for stage in &self.stages {
             if emit_stats {
                 let start = Instant::now();

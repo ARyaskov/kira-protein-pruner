@@ -16,7 +16,7 @@ fn protein_from_aa(aa: Vec<u8>) -> Protein {
     p.o_x = p.c_x.clone();
     p.o_y = vec![2.0; aa.len()];
     p.o_z = vec![0.0; aa.len()];
-    p.plddt = vec![100.0; aa.len()];
+    p.plddt = Some(vec![100.0; aa.len()]);
     p.aa = aa;
     p.populate_cb();
     p

@@ -1,9 +1,18 @@
+pub mod cell_list;
+pub mod confidence;
+pub mod geom;
 pub mod contact_graph;
+pub mod gyration;
 pub mod input;
 pub mod mmcif;
+pub mod neighbors;
 pub mod pdb;
 pub mod pipeline;
 pub mod protein;
+pub mod provenance;
+pub mod residues;
+pub mod sasa;
+pub mod stats;
 pub mod short_report;
 pub mod simd;
 
@@ -45,11 +54,17 @@ pub use crate::pipeline::structure_topology::stage::{
 pub use crate::pipeline::symmetry::{Stage3Symmetry, Stage3SymmetryStats, SymmetryHint};
 pub use crate::pipeline::topology_basic::{Stage2Stats, Stage2Topology};
 pub use crate::pipeline::verdict::{ModeVerdict, Stage4ModeVerdicts, Stage4Verdict};
-pub use input::load_structure;
+pub use confidence::{BColumnKind, ConfidenceProvenance, ConfidenceSource};
+pub use gyration::{ChainGyration, GyrationReport, compute_gyration, expected_rg};
+pub use input::{load_structure, load_structure_with};
 pub use pdb::{ParseStats, load_pdb};
-pub use pipeline::{Batch, Pipeline, RunEntry, RunReport, Stage};
+pub use pipeline::{Batch, Pipeline, RunEntry, RunReport, Stage, FailedInput};
 pub use protein::Protein;
-pub use short_report::{ShortReport, build_short_report};
+pub use short_report::{ShortReport, build_short_report, build_short_report_for};
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+#[path = "cb_validation_tests.rs"]
+mod cb_validation_tests;

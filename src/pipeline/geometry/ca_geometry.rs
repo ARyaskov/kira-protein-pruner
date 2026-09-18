@@ -8,13 +8,27 @@ use crate::core::{Batch, RunReport, Stage};
 pub enum Backend {
     Scalar,
     Simd,
-    Cuda,
 }
 
 #[derive(Debug, Serialize, Clone)]
 pub struct Stage1Stats {
+    /// Peptide bonds that exist in the numbering but are geometrically wrong
+    /// (CA–CA outside 3.0–4.6 Å). These are modelling errors.
     pub broken_bonds: u32,
+    /// Consecutive residues in the file whose author numbering is *not*
+    /// consecutive, i.e. the deposition does not model the residues between
+    /// them. A disordered surface loop left out of a crystal structure shows
+    /// up here, and the long CA–CA distance across it is expected rather than
+    /// broken. Counted separately so that an experimental structure with
+    /// unmodelled loops is not rejected for bad geometry.
+    pub unmodelled_gaps: u32,
+    /// `broken_bonds + unmodelled_gaps`, i.e. every CA–CA step that exceeded
+    /// the peptide-bond window, however it was classified.
+    pub long_steps_total: u32,
+    /// Mean CA–CA distance over bonds that are expected to exist.
     pub mean_dist: f32,
+    /// Largest |d − 3.8| over bonds that are expected to exist. Gaps are
+    /// excluded, so a single unmodelled loop no longer dominates this number.
     pub max_dev: f32,
     pub backend: String,
     pub warning: Option<String>,
@@ -31,6 +45,11 @@ pub struct ChainDistances {
     pub start: usize,
     pub len: usize,
     pub distances: Vec<f32>,
+    /// `sequential[i]` is true when the step from residue `start + i` to
+    /// `start + i + 1` is a peptide bond the numbering says should exist.
+    /// False marks an unmodelled gap, which downstream stages must not treat
+    /// as broken geometry.
+    pub sequential: Vec<bool>,
 }
 
 pub struct Stage1Geometry {
@@ -86,6 +105,7 @@ fn compute_stats(
     max_broken_bonds: u32,
 ) -> Result<(Stage1Stats, bool, Stage1Cache)> {
     let mut broken = 0u32;
+    let mut gaps = 0u32;
     let mut sum = 0.0f32;
     let mut count = 0usize;
     let mut max_dev = 0.0f32;
@@ -97,6 +117,8 @@ fn compute_stats(
     if n < 2 {
         let stats = Stage1Stats {
             broken_bonds: 0,
+            unmodelled_gaps: 0,
+            long_steps_total: 0,
             mean_dist: 0.0,
             max_dev: 0.0,
             backend: backend_name(actual_backend),
@@ -129,8 +151,19 @@ fn compute_stats(
             } else {
                 actual_backend = used_backend;
             }
-            for dist in &distances {
+            let mut sequential = Vec::with_capacity(distances.len());
+            for (i, dist) in distances.iter().enumerate() {
                 let dist = *dist;
+                let expected = protein.is_sequential(start + i);
+                sequential.push(expected);
+                if !expected {
+                    // Unmodelled gap: the residues between these two are
+                    // simply absent from the deposition.
+                    if dist < 3.0 || dist > 4.6 {
+                        gaps += 1;
+                    }
+                    continue;
+                }
                 sum += dist;
                 count += 1;
                 let dev = (dist - 3.8).abs();
@@ -146,6 +179,7 @@ fn compute_stats(
                 start,
                 len: seg_len,
                 distances,
+                sequential,
             });
         }
         start = end;
@@ -156,6 +190,8 @@ fn compute_stats(
 
     let stats = Stage1Stats {
         broken_bonds: broken,
+        unmodelled_gaps: gaps,
+        long_steps_total: broken + gaps,
         mean_dist,
         max_dev,
         backend: backend_name(actual_backend),
@@ -179,19 +215,6 @@ fn distances_for_segment(
             } else {
                 let warning = Some("SIMD backend not available, used scalar".to_string());
                 Ok((scalar_distances(ca_x, ca_y, ca_z), Backend::Scalar, warning))
-            }
-        }
-        Backend::Cuda => {
-            #[cfg(feature = "cuda")]
-            {
-                let dists = crate::cuda::ca_distances(ca_x, ca_y, ca_z)?;
-                Ok((dists, Backend::Cuda, None))
-            }
-            #[cfg(not(feature = "cuda"))]
-            {
-                Err(anyhow!(
-                    "CUDA backend not enabled (enable feature \"cuda\")"
-                ))
             }
         }
     }
@@ -235,6 +258,5 @@ fn backend_name(backend: Backend) -> String {
     match backend {
         Backend::Scalar => "scalar".to_string(),
         Backend::Simd => "simd".to_string(),
-        Backend::Cuda => "cuda".to_string(),
     }
 }

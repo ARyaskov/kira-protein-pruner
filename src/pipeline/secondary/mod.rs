@@ -6,6 +6,10 @@ use crate::core::{Batch, RunReport, Stage};
 
 pub mod dssp;
 
+#[cfg(test)]
+#[path = "dssp_reference_tests.rs"]
+mod dssp_reference_tests;
+
 #[derive(Debug, Serialize, Clone)]
 pub struct Stage2SecondaryStats {
     pub helix_residues: usize,
@@ -21,6 +25,9 @@ pub struct Stage2SecondaryStats {
     pub max_strand_len: usize,
     pub helix_loop_helix: usize,
     pub loop_fraction: f32,
+    /// Assignment method that produced these numbers (`dssp` or
+    /// `ca-heuristic`), so a report never leaves the reader guessing.
+    pub ss_method: &'static str,
 }
 
 pub struct Stage2Secondary {
@@ -76,11 +83,14 @@ impl Stage for Stage2Secondary {
         }
 
         for idx in 0..batch.proteins.len() {
+            // Assign once into the batch cache; later stages reuse it.
+            let labels = batch.ensure_secondary(idx).labels.clone();
             let protein = &batch.proteins[idx];
             let mask = &batch.bad_masks[idx];
-            let (stats, reject_reason, labels) = compute_secondary_stats_with_labels(
+            let (stats, reject_reason) = compute_secondary_stats_with_given_labels(
                 protein,
                 mask,
+                &labels,
                 self.min_helix_len,
                 self.min_strand_len,
                 self.max_loop_fraction,
@@ -103,6 +113,37 @@ impl Stage for Stage2Secondary {
 
         Ok(())
     }
+}
+
+/// Stats on raw labels, without pre-applying the length thresholds — the
+/// same arithmetic as `compute_secondary_stats_with_labels`, for a caller
+/// that already has the labels from the batch cache. Sub-threshold runs
+/// are counted as `short_loop_residues`, not folded into loops.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn compute_secondary_stats_with_given_labels(
+    protein: &crate::core::Protein,
+    mask: &[u8],
+    labels: &[u8],
+    min_helix_len: usize,
+    min_strand_len: usize,
+    max_loop_fraction: f32,
+    min_hlh: usize,
+    long_loop_min_len: usize,
+) -> Result<(Stage2SecondaryStats, Option<String>)> {
+    let n = protein.n_res;
+    if n < 4 || mask.len() != n || labels.len() != n {
+        return Ok((empty_secondary_stats(), None));
+    }
+    let (stats, _) = secondary_stats_core(
+        protein,
+        mask,
+        labels,
+        min_helix_len,
+        min_strand_len,
+        long_loop_min_len,
+    );
+    let reject = classify_reject(&stats, max_loop_fraction, min_hlh);
+    Ok((stats, reject))
 }
 
 pub(crate) fn compute_secondary_stats(
@@ -173,6 +214,7 @@ fn empty_secondary_stats() -> Stage2SecondaryStats {
         max_strand_len: 0,
         helix_loop_helix: 0,
         loop_fraction: 0.0,
+        ss_method: "none",
     }
 }
 
@@ -297,6 +339,7 @@ fn secondary_stats_core(
             max_strand_len,
             helix_loop_helix,
             loop_fraction,
+            ss_method: resolve_ss_method(protein, mask).as_str(),
         },
         (),
     )
@@ -331,10 +374,155 @@ pub(crate) fn compute_secondary_stats_with_labels(
     Ok((stats, reject, labels))
 }
 
-pub(crate) fn compute_secondary_labels(protein: &crate::core::Protein, mask: &[u8]) -> Vec<u8> {
-    if std::env::var("KIRA_DSSP").is_ok() {
-        return dssp::compute_dssp_labels(protein, mask);
+/// How secondary structure is assigned.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SsMethod {
+    /// DSSP when the backbone carries the atoms it needs (N, C, O on at
+    /// least 90 % of residues), otherwise the CA-trace heuristic.
+    #[default]
+    Auto,
+    /// Kabsch–Sander DSSP, always. Residues without N/C/O become coil.
+    Dssp,
+    /// The CA-only angle/distance heuristic. Kept for CA-trace inputs and
+    /// for comparison; roughly 10–20 % disagreement with DSSP.
+    CaHeuristic,
+}
+
+impl SsMethod {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            SsMethod::Auto => "auto",
+            SsMethod::Dssp => "dssp",
+            SsMethod::CaHeuristic => "ca-heuristic",
+        }
     }
+}
+
+impl std::str::FromStr for SsMethod {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "auto" => Ok(SsMethod::Auto),
+            "dssp" => Ok(SsMethod::Dssp),
+            "ca-heuristic" | "ca_heuristic" | "ca" => Ok(SsMethod::CaHeuristic),
+            other => Err(format!(
+                "unknown secondary-structure method '{other}' (expected auto, dssp or ca-heuristic)"
+            )),
+        }
+    }
+}
+
+/// Process-wide method selection, set once from the CLI. It replaces the
+/// former `KIRA_DSSP` environment variable: the choice is now explicit, is
+/// recorded in the report, and cannot differ between two users running the
+/// same command on the same file.
+static SS_METHOD: std::sync::OnceLock<SsMethod> = std::sync::OnceLock::new();
+
+/// Fixes the method for this process. Later calls are ignored; the first
+/// caller (the CLI, before any stage runs) wins.
+pub fn set_ss_method(method: SsMethod) {
+    let _ = SS_METHOD.set(method);
+}
+
+pub fn ss_method() -> SsMethod {
+    SS_METHOD.get().copied().unwrap_or_default()
+}
+
+/// Fraction of unmasked residues on which DSSP can run: N, C and O all
+/// present.
+fn backbone_completeness(protein: &crate::core::Protein, mask: &[u8]) -> f32 {
+    let mut total = 0usize;
+    let mut complete = 0usize;
+    for i in 0..protein.n_res {
+        if mask.get(i).copied().unwrap_or(1) != 0 {
+            continue;
+        }
+        total += 1;
+        if !protein.n_x[i].is_nan() && !protein.c_x[i].is_nan() && !protein.o_x[i].is_nan() {
+            complete += 1;
+        }
+    }
+    if total == 0 {
+        0.0
+    } else {
+        complete as f32 / total as f32
+    }
+}
+
+/// The method that [`compute_secondary_labels`] will actually use for this
+/// input, after resolving `Auto`.
+pub fn resolve_ss_method(protein: &crate::core::Protein, mask: &[u8]) -> SsMethod {
+    match ss_method() {
+        SsMethod::Auto => {
+            if backbone_completeness(protein, mask) >= 0.9 {
+                SsMethod::Dssp
+            } else {
+                SsMethod::CaHeuristic
+            }
+        }
+        explicit => explicit,
+    }
+}
+
+/// Full eight-state DSSP codes when DSSP is the resolved method for this
+/// input, `None` when the CA heuristic ran (it cannot distinguish the
+/// classes). Callers that need to treat DSSP's intrinsically short classes
+/// (isolated β-bridge, 3₁₀- and π-helix) differently from α-helix and
+/// extended strand use this.
+pub fn compute_secondary_codes(
+    protein: &crate::core::Protein,
+    mask: &[u8],
+) -> Option<Vec<dssp::DsspCode>> {
+    match resolve_ss_method(protein, mask) {
+        SsMethod::Dssp => Some(dssp::compute_dssp_codes(protein, mask)),
+        _ => None,
+    }
+}
+
+/// One secondary-structure assignment: three-state labels plus the
+/// eight-state codes when DSSP produced them. Compute it once per input and
+/// hand it to every consumer; DSSP on a 2 900-residue trimer costs ~10 ms,
+/// and seven independent recomputations per run add up.
+#[derive(Debug, Clone)]
+pub struct SecondaryAssignment {
+    pub labels: Vec<u8>,
+    pub codes: Option<Vec<dssp::DsspCode>>,
+    pub method: SsMethod,
+}
+
+pub fn assign_secondary(protein: &crate::core::Protein, mask: &[u8]) -> SecondaryAssignment {
+    let method = resolve_ss_method(protein, mask);
+    match method {
+        SsMethod::Dssp => {
+            let codes = dssp::compute_dssp_codes(protein, mask);
+            let labels = codes.iter().map(|c| c.as_three_state()).collect();
+            SecondaryAssignment {
+                labels,
+                codes: Some(codes),
+                method,
+            }
+        }
+        _ => SecondaryAssignment {
+            labels: ca_heuristic_labels(protein, mask),
+            codes: None,
+            method,
+        },
+    }
+}
+
+pub(crate) fn compute_secondary_labels(protein: &crate::core::Protein, mask: &[u8]) -> Vec<u8> {
+    match resolve_ss_method(protein, mask) {
+        SsMethod::Dssp => dssp::compute_dssp_labels(protein, mask),
+        SsMethod::CaHeuristic | SsMethod::Auto => ca_heuristic_labels(protein, mask),
+    }
+}
+
+/// The original CA-trace heuristic: a residue is helix when the CA(i−1)–
+/// CA(i)–CA(i+1) angle is 85–105° and CA(i−1)–CA(i+2) is 5–6 Å, strand
+/// when the angle is 120–150° and the distance 9.5–11.5 Å.
+pub(crate) fn ca_heuristic_labels(protein: &crate::core::Protein, mask: &[u8]) -> Vec<u8> {
     let n = protein.n_res;
     let mut labels = vec![0u8; n];
     if n < 4 || mask.len() != n {

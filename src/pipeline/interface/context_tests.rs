@@ -17,7 +17,7 @@ fn small_dimer() -> Protein {
     p.o_x = p.ca_x.clone();
     p.o_y = p.ca_y.clone();
     p.o_z = p.ca_z.clone();
-    p.plddt = vec![100.0; 6];
+    p.plddt = Some(vec![100.0; 6]);
     p.populate_cb();
     p
 }

@@ -21,8 +21,9 @@ fn simple_protein(n: usize) -> Protein {
         protein.o_z.push(0.0);
         protein.aa.push(0);
         protein.chain_id.push(b'A');
-        protein.plddt.push(90.0);
+        protein.b_factor.push(90.0);
     }
+    protein.plddt = Some(protein.b_factor.clone());
     protein
 }
 

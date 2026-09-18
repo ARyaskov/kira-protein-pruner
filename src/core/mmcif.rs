@@ -1,42 +1,115 @@
 use anyhow::{Context, Result};
-use kira_mmcif::{AtomName, MmCifError, ResidueName, Structure, read_structure};
+use kira_mmcif::{AtomName, MmCifError, read_structure};
 use memmap2::Mmap;
 use std::collections::{BTreeMap, HashMap};
-use std::fs::{File, remove_file};
-use std::io::{BufRead, BufReader, Write};
-use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::fs::File;
+use std::io::{BufRead, BufReader, Read};
+use std::path::Path;
 
+use crate::core::confidence::{
+    BColumnProbe, ConfidenceSource, ProbeAccumulator, line_names_experiment,
+    line_names_predictor,
+};
+use crate::core::pdb::apply_b_column_verdict;
 use crate::core::{ParseStats, Protein};
 
 pub fn load_mmcif<P: AsRef<Path>>(path: P) -> Result<(Protein, ParseStats)> {
-    if std::env::var("KIRA_MMCIF_FAST").is_ok() {
-        let start = std::time::Instant::now();
-        match load_mmcif_fast(path.as_ref()) {
-            Ok(result) => {
-                if std::env::var("KIRA_PROTEIN_PRUNER_STATS").is_ok() {
-                    eprintln!(
-                        "mmcif_fast_parse: {:.3} ms",
-                        start.elapsed().as_secs_f64() * 1000.0
-                    );
-                }
-                return Ok(result);
-            }
-            Err(err) => {
-                if std::env::var("KIRA_PROTEIN_PRUNER_STATS").is_ok() {
-                    eprintln!("mmcif_fast_parse failed: {}", err);
-                }
-            }
+    load_mmcif_with(path, ConfidenceSource::Auto)
+}
+
+/// Like [`load_mmcif`], with an explicit rule for `B_iso_or_equiv`
+/// (see `core::confidence`).
+/// Which mmCIF reader to use, fixed once per process by the CLI.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum MmcifParser {
+    /// The full `kira-mmcif` reader; if it rejects the file, the
+    /// `_atom_site` reader takes over in memory.
+    #[default]
+    Auto,
+    /// The full reader only. A file it rejects is an error.
+    Full,
+    /// The `_atom_site` reader only. Faster on large files and the
+    /// reference for the fallback path.
+    AtomSite,
+}
+
+impl std::str::FromStr for MmcifParser {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "auto" => Ok(MmcifParser::Auto),
+            "full" => Ok(MmcifParser::Full),
+            "atom-site" | "atom_site" | "fast" => Ok(MmcifParser::AtomSite),
+            other => Err(format!(
+                "unknown mmCIF parser '{other}' (expected auto, full or atom-site)"
+            )),
         }
     }
+}
 
-    let structure = read_structure_with_fallback(path.as_ref())
-        .with_context(|| format!("read mmCIF {}", path.as_ref().display()))?;
+impl std::fmt::Display for MmcifParser {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            MmcifParser::Auto => "auto",
+            MmcifParser::Full => "full",
+            MmcifParser::AtomSite => "atom-site",
+        })
+    }
+}
+
+static PARSER: std::sync::OnceLock<MmcifParser> = std::sync::OnceLock::new();
+
+/// Fixes the reader for this process. The first caller wins.
+pub fn set_parser(parser: MmcifParser) {
+    let _ = PARSER.set(parser);
+}
+
+pub fn parser() -> MmcifParser {
+    PARSER.get().copied().unwrap_or_default()
+}
+
+pub fn load_mmcif_with<P: AsRef<Path>>(
+    path: P,
+    source: ConfidenceSource,
+) -> Result<(Protein, ParseStats)> {
+    let path = path.as_ref();
+    match parser() {
+        MmcifParser::AtomSite => return load_mmcif_atom_site(path, source),
+        MmcifParser::Full => {}
+        MmcifParser::Auto => {}
+    }
+    let structure = match read_structure(path) {
+        Ok(structure) => structure,
+        Err(err @ (MmCifError::Parse(_) | MmCifError::InvalidChainId(_) | MmCifError::MissingField(_)))
+            if parser() == MmcifParser::Auto =>
+        {
+            // The full reader could not take the file; the `_atom_site`
+            // reader works from the bytes in memory and needs nothing
+            // outside that loop.
+            if crate::core::stats::enabled() {
+                eprintln!("mmcif: full reader failed ({err}), using the atom-site reader");
+            }
+            return load_mmcif_atom_site(path, source)
+                .with_context(|| format!("read mmCIF {} (atom-site reader after: {err})", path.display()));
+        }
+        Err(err) => {
+            return Err(anyhow::Error::from(err)).with_context(|| format!("read mmCIF {}", path.display()));
+        }
+    };
     let model = structure.models.first().context("mmCIF missing model")?;
 
     let mut protein = Protein::new();
     let mut stats = ParseStats::default();
     stats.residues_total = model.chains.iter().map(|chain| chain.residues.len()).sum();
+    let (predictor_metadata, experimental_metadata) = mmcif_scan_metadata(path);
+    let mut probe = BColumnProbe {
+        predictor_metadata,
+        experimental_metadata,
+        ..Default::default()
+    };
+    let mut acc = ProbeAccumulator::new();
 
     for (chain_idx, chain) in model.chains.iter().enumerate() {
         if chain_idx >= 256 {
@@ -45,6 +118,14 @@ pub fn load_mmcif<P: AsRef<Path>>(path: P) -> Result<(Protein, ParseStats)> {
             ));
         }
         let chain_id = chain_id_to_ascii(chain_idx as u8);
+        // Author label: what PyMOL/ChimeraX/SIFTS use; falls back to the
+        // entity-based label_asym_id when the file has no auth column.
+        let auth_label = if chain.auth_id.is_empty() {
+            chain.id.as_str().to_string()
+        } else {
+            chain.auth_id.as_str().to_string()
+        };
+        protein.chain_labels.push(auth_label);
         for residue in &chain.residues {
             let mut n = None;
             let mut ca = None;
@@ -57,6 +138,8 @@ pub fn load_mmcif<P: AsRef<Path>>(path: P) -> Result<(Protein, ParseStats)> {
                     AtomName::CA => ca = Some(atom),
                     AtomName::C => c = Some(atom),
                     AtomName::O => o = Some(atom),
+                    // CB/OXT only appear under `AtomSet::BackboneCb*`.
+                    _ => {}
                 }
             }
 
@@ -71,7 +154,14 @@ pub fn load_mmcif<P: AsRef<Path>>(path: P) -> Result<(Protein, ParseStats)> {
             protein.ca_x.push(ca.x);
             protein.ca_y.push(ca.y);
             protein.ca_z.push(ca.z);
-            protein.plddt.push(f32::NAN);
+            protein.b_factor.push(ca.b_factor);
+            let backbone_b = [
+                n.map(|a| a.b_factor).unwrap_or(f32::NAN),
+                ca.b_factor,
+                c.map(|a| a.b_factor).unwrap_or(f32::NAN),
+                o.map(|a| a.b_factor).unwrap_or(f32::NAN),
+            ];
+            probe.record_residue(&backbone_b, &mut acc, ca.b_factor);
 
             push_atom_or_nan(&mut protein.n_x, &mut protein.n_y, &mut protein.n_z, n);
             if n.is_none() {
@@ -88,54 +178,103 @@ pub fn load_mmcif<P: AsRef<Path>>(path: P) -> Result<(Protein, ParseStats)> {
                 stats.missing_o += 1;
             }
 
-            let aa = map_residue(residue.name);
+            // `comp_id` is the name as written; the shared table resolves
+            // modified components and force-field spellings that the
+            // reader's own parent relation does not know.
+            let aa = crate::core::residues::aa_index(residue.comp_id.as_str()).unwrap_or(20);
             if aa == 20 {
                 stats.unknown_residue += 1;
             }
+            if residue.het {
+                stats.hetatm_residues += 1;
+            }
             protein.aa.push(aa);
             protein.chain_id.push(chain_id);
+            // auth_seq_id is the literature numbering; label_seq_id is the
+            // entity-internal one. Prefer the former, fall back to the latter,
+            // and finally to the running index so the vector stays aligned.
+            let auth_seq = residue
+                .auth_seq_id
+                .or(residue.seq_id)
+                .unwrap_or(protein.aa.len() as i32);
+            protein.res_seq.push(auth_seq);
+            protein.ins_code.push(residue.ins_code.unwrap_or(b' '));
         }
     }
 
     protein.n_res = protein.aa.len();
     stats.residues_kept = protein.n_res;
 
+    probe.finish(&acc);
+    stats.confidence = apply_b_column_verdict(&mut protein, source, &probe);
+
     crate::core::pdb::normalize_by_ca(&mut protein);
     protein.populate_cb();
 
+    protein.check_invariants()?;
     Ok((protein, stats))
 }
 
-fn load_mmcif_fast(path: &Path) -> Result<(Protein, ParseStats)> {
+/// Scans the metadata part of an mmCIF file (everything before the first
+/// `_atom_site` data row) and returns `(names_predictor, names_experiment)`.
+/// Only data-item lines (starting with `_`) and text-field lines (starting
+/// with `;`) are examined, so a chain or ligand name inside `_atom_site`
+/// cannot trigger either flag. The scan stops at the first atom row; the
+/// byte cap only guards against pathological files.
+fn mmcif_scan_metadata(path: &Path) -> (bool, bool) {
+    const SCAN_LIMIT: u64 = 64 * 1024 * 1024;
+    let Ok(file) = File::open(path) else {
+        return (false, false);
+    };
+    let reader = BufReader::new(file.take(SCAN_LIMIT));
+    let mut in_atom_site = false;
+    let mut predictor = false;
+    let mut experiment = false;
+    for line in reader.lines() {
+        let Ok(line) = line else { break };
+        let t = line.trim_start();
+        if t.starts_with("_atom_site.") {
+            in_atom_site = true;
+            continue;
+        }
+        if in_atom_site && (t.starts_with("ATOM") || t.starts_with("HETATM")) {
+            break;
+        }
+        if t.starts_with('_') || t.starts_with(';') {
+            if !predictor && line_names_predictor(t) {
+                predictor = true;
+            }
+            if !experiment && line_names_experiment(t) {
+                experiment = true;
+            }
+            if predictor && experiment {
+                break;
+            }
+        }
+    }
+    (predictor, experiment)
+}
+
+/// Reads only the `_atom_site` loop, plus the metadata scan the confidence
+/// probe needs. Files above 8 MB are memory-mapped.
+fn load_mmcif_atom_site(path: &Path, source: ConfidenceSource) -> Result<(Protein, ParseStats)> {
     let metadata =
         std::fs::metadata(path).with_context(|| format!("stat mmCIF {}", path.display()))?;
-    let use_mmap = std::env::var("KIRA_MMCIF_MMAP").is_ok() || metadata.len() > 8 * 1024 * 1024;
+    let use_mmap = metadata.len() > 8 * 1024 * 1024;
     if use_mmap {
         let file = File::open(path).with_context(|| format!("open mmCIF {}", path.display()))?;
         let mmap = unsafe { Mmap::map(&file).context("mmap mmCIF")? };
-        parse_mmcif_bytes(&mmap)
+        parse_mmcif_bytes(&mmap, source)
     } else {
         let file = File::open(path).with_context(|| format!("open mmCIF {}", path.display()))?;
         let reader = BufReader::new(file);
-        parse_mmcif_reader(reader)
+        parse_mmcif_reader(reader, source)
     }
 }
 
-fn read_structure_with_fallback(path: &Path) -> Result<Structure> {
-    match read_structure(path) {
-        Ok(structure) => Ok(structure),
-        Err(MmCifError::Parse(_)) | Err(MmCifError::InvalidChainId(_)) => {
-            let tmp_path = write_atom_site_only(path)?;
-            let result = read_structure(&tmp_path)
-                .with_context(|| format!("read mmCIF atom_site loop {}", tmp_path.display()));
-            let _ = remove_file(&tmp_path);
-            result
-        }
-        Err(err) => Err(err.into()),
-    }
-}
-
-fn parse_mmcif_bytes(bytes: &[u8]) -> Result<(Protein, ParseStats)> {
+fn parse_mmcif_bytes(bytes: &[u8], source: ConfidenceSource) -> Result<(Protein, ParseStats)> {
+    let mut predictor_metadata = false;
+    let mut experimental_metadata = false;
     let mut in_loop = false;
     let mut collecting_cols = false;
     let mut loop_is_atom_site = false;
@@ -152,8 +291,13 @@ fn parse_mmcif_bytes(bytes: &[u8]) -> Result<(Protein, ParseStats)> {
     let mut col_z = None;
     let mut col_alt = None;
     let mut col_model = None;
+    let mut col_b = None;
+    let mut col_auth_seq = None;
+    let mut col_auth_chain = None;
+    let mut col_ins = None;
 
     let mut chain_map: HashMap<String, u8> = HashMap::new();
+    let mut chain_labels: Vec<String> = Vec::new();
     let mut chain_order: Vec<u8> = Vec::new();
     let mut residues: HashMap<u8, BTreeMap<i32, ResidueAccum>> = HashMap::new();
     let mut stats = ParseStats::default();
@@ -169,6 +313,15 @@ fn parse_mmcif_bytes(bytes: &[u8]) -> Result<(Protein, ParseStats)> {
         start = end + 1;
         let line = std::str::from_utf8(line_bytes).unwrap_or("");
         let trimmed = line.trim_end();
+
+        if !loop_is_atom_site && (trimmed.starts_with('_') || trimmed.starts_with(';')) {
+            if !predictor_metadata && line_names_predictor(trimmed) {
+                predictor_metadata = true;
+            }
+            if !experimental_metadata && line_names_experiment(trimmed) {
+                experimental_metadata = true;
+            }
+        }
 
         if trimmed.starts_with("loop_") {
             in_loop = true;
@@ -189,8 +342,11 @@ fn parse_mmcif_bytes(bytes: &[u8]) -> Result<(Protein, ParseStats)> {
             } else {
                 collecting_cols = false;
                 if loop_is_atom_site {
-                    let (group, atom, comp, chain, seq, x, y, z, alt, model) =
+                    let (group, atom, comp, chain, seq, x, y, z, alt, model, b, auth) =
                         map_atom_site_columns(&cols)?;
+                    col_auth_seq = auth.seq;
+                    col_auth_chain = auth.chain;
+                    col_ins = auth.ins;
                     col_group = Some(group);
                     col_atom = Some(atom);
                     col_comp = Some(comp);
@@ -201,6 +357,7 @@ fn parse_mmcif_bytes(bytes: &[u8]) -> Result<(Protein, ParseStats)> {
                     col_z = Some(z);
                     col_alt = alt;
                     col_model = model;
+                    col_b = b;
                 }
             }
         }
@@ -254,7 +411,14 @@ fn parse_mmcif_bytes(bytes: &[u8]) -> Result<(Protein, ParseStats)> {
                             col_z,
                             col_alt,
                             col_model,
+                            col_b,
+                            AuthColumns {
+                                seq: col_auth_seq,
+                                chain: col_auth_chain,
+                                ins: col_ins,
+                            },
                             &mut chain_map,
+                            &mut chain_labels,
                             &mut chain_order,
                             &mut residues,
                             &mut stats,
@@ -280,6 +444,12 @@ fn parse_mmcif_bytes(bytes: &[u8]) -> Result<(Protein, ParseStats)> {
     }
 
     let mut protein = Protein::new();
+    let mut probe = BColumnProbe {
+        predictor_metadata,
+        experimental_metadata,
+        ..Default::default()
+    };
+    let mut acc = ProbeAccumulator::new();
     for chain_id in chain_order {
         if let Some(chain_residues) = residues.get(&chain_id) {
             for (seq_id, res) in chain_residues {
@@ -295,7 +465,14 @@ fn parse_mmcif_bytes(bytes: &[u8]) -> Result<(Protein, ParseStats)> {
                 protein.ca_x.push(ca.x);
                 protein.ca_y.push(ca.y);
                 protein.ca_z.push(ca.z);
-                protein.plddt.push(f32::NAN);
+                protein.b_factor.push(ca.b);
+                let backbone_b = [
+                    res.n.map(|a| a.b).unwrap_or(f32::NAN),
+                    ca.b,
+                    res.c.map(|a| a.b).unwrap_or(f32::NAN),
+                    res.o.map(|a| a.b).unwrap_or(f32::NAN),
+                ];
+                probe.record_residue(&backbone_b, &mut acc, ca.b);
 
                 push_atom_or_nan_sel(&mut protein.n_x, &mut protein.n_y, &mut protein.n_z, res.n);
                 if res.n.is_none() {
@@ -312,23 +489,32 @@ fn parse_mmcif_bytes(bytes: &[u8]) -> Result<(Protein, ParseStats)> {
                     stats.missing_o += 1;
                 }
 
-                let aa = map_residue_str(&res.res_name);
+                let aa = crate::core::residues::aa_index(&res.res_name).unwrap_or(20);
                 if aa == 20 {
                     stats.unknown_residue += 1;
                 }
+                if res.hetatm {
+                    stats.hetatm_residues += 1;
+                }
                 protein.aa.push(aa);
                 protein.chain_id.push(chain_id);
-                let _ = seq_id;
+                protein.res_seq.push(res.auth_seq.unwrap_or(*seq_id));
+                protein.ins_code.push(res.ins_code);
             }
         }
     }
 
+    protein.chain_labels = chain_labels;
     protein.n_res = protein.aa.len();
     stats.residues_kept = protein.n_res;
+
+    probe.finish(&acc);
+    stats.confidence = apply_b_column_verdict(&mut protein, source, &probe);
 
     crate::core::pdb::normalize_by_ca(&mut protein);
     protein.populate_cb();
 
+    protein.check_invariants()?;
     Ok((protein, stats))
 }
 
@@ -337,10 +523,13 @@ fn parse_mmcif_bytes(bytes: &[u8]) -> Result<(Protein, ParseStats)> {
 /// borrowed `&str` views. We now read the file into memory and delegate
 /// to `parse_mmcif_bytes`. For files large enough that this matters, the
 /// memory-mapped path in `load_mmcif_fast` is preferred anyway.
-fn parse_mmcif_reader<R: BufRead>(mut reader: R) -> Result<(Protein, ParseStats)> {
+fn parse_mmcif_reader<R: BufRead>(
+    mut reader: R,
+    source: ConfidenceSource,
+) -> Result<(Protein, ParseStats)> {
     let mut buf = Vec::new();
     reader.read_to_end(&mut buf).context("read mmCIF stream")?;
-    parse_mmcif_bytes(&buf)
+    parse_mmcif_bytes(&buf, source)
 }
 
 fn map_atom_site_columns(
@@ -356,6 +545,8 @@ fn map_atom_site_columns(
     usize,
     Option<usize>,
     Option<usize>,
+    Option<usize>,
+    AuthColumns,
 )> {
     let mut group = None;
     let mut atom = None;
@@ -367,6 +558,8 @@ fn map_atom_site_columns(
     let mut z = None;
     let mut alt = None;
     let mut model = None;
+    let mut b = None;
+    let mut auth = AuthColumns::default();
     for (idx, col) in cols.iter().enumerate() {
         match *col {
             "_atom_site.group_PDB" => group = Some(idx),
@@ -379,6 +572,10 @@ fn map_atom_site_columns(
             "_atom_site.Cartn_z" => z = Some(idx),
             "_atom_site.label_alt_id" => alt = Some(idx),
             "_atom_site.pdbx_PDB_model_num" => model = Some(idx),
+            "_atom_site.B_iso_or_equiv" => b = Some(idx),
+            "_atom_site.auth_seq_id" => auth.seq = Some(idx),
+            "_atom_site.auth_asym_id" => auth.chain = Some(idx),
+            "_atom_site.pdbx_PDB_ins_code" => auth.ins = Some(idx),
             _ => {}
         }
     }
@@ -393,7 +590,18 @@ fn map_atom_site_columns(
         z.ok_or_else(|| anyhow::anyhow!("missing _atom_site.Cartn_z"))?,
         alt,
         model,
+        b,
+        auth,
     ))
+}
+
+/// Column indices of the author-numbering items, all optional in the
+/// dictionary.
+#[derive(Debug, Clone, Copy, Default)]
+struct AuthColumns {
+    seq: Option<usize>,
+    chain: Option<usize>,
+    ins: Option<usize>,
 }
 
 fn process_atom_site_row(
@@ -408,12 +616,17 @@ fn process_atom_site_row(
     col_z: usize,
     col_alt: Option<usize>,
     col_model: Option<usize>,
+    col_b: Option<usize>,
+    auth: AuthColumns,
     chain_map: &mut HashMap<String, u8>,
+    chain_labels: &mut Vec<String>,
     chain_order: &mut Vec<u8>,
     residues: &mut HashMap<u8, BTreeMap<i32, ResidueAccum>>,
     stats: &mut ParseStats,
 ) -> Result<()> {
-    if row.get(col_group).copied().unwrap_or("") != "ATOM" {
+    let group = row.get(col_group).copied().unwrap_or("");
+    let is_hetatm = group == "HETATM";
+    if group != "ATOM" && !is_hetatm {
         return Ok(());
     }
     if let Some(idx) = col_model {
@@ -443,6 +656,11 @@ fn process_atom_site_row(
         _ => return Ok(()),
     };
     let res_name = row.get(col_comp).copied().unwrap_or("");
+    // A HETATM row is kept only for an amino-acid component; the numeric
+    // `label_seq_id` test below then confirms it sits in the polymer.
+    if is_hetatm && !crate::core::residues::is_amino_acid(res_name) {
+        return Ok(());
+    }
     let chain_label = row.get(col_chain).copied().unwrap_or("");
     let seq_id = row.get(col_seq).copied().unwrap_or("").parse::<i32>().ok();
     let (x, y, z) = match (
@@ -457,6 +675,10 @@ fn process_atom_site_row(
         Some(value) => value,
         None => return Ok(()),
     };
+    let b = col_b
+        .and_then(|idx| row.get(idx).copied())
+        .and_then(|v| v.parse::<f32>().ok())
+        .unwrap_or(f32::NAN);
 
     let chain_id = if let Some(&chain_id) = chain_map.get(chain_label) {
         chain_id
@@ -470,6 +692,13 @@ fn process_atom_site_row(
         let chain_id = count as u8;
         chain_map.insert(chain_label.to_string(), chain_id);
         chain_order.push(chain_id);
+        // Author chain label, falling back to label_asym_id.
+        let auth_chain = auth
+            .chain
+            .and_then(|idx| row.get(idx).copied())
+            .filter(|v| *v != "." && *v != "?")
+            .unwrap_or(chain_label);
+        chain_labels.push(auth_chain.to_string());
         chain_id
     };
 
@@ -477,14 +706,28 @@ fn process_atom_site_row(
     let entry = chain_entry
         .entry(seq_id)
         .or_insert_with(ResidueAccum::default);
+    if is_hetatm {
+        entry.hetatm = true;
+    }
     if entry.res_name.is_empty() {
         entry.res_name = res_name.to_string();
+        entry.auth_seq = auth
+            .seq
+            .and_then(|idx| row.get(idx).copied())
+            .and_then(|v| v.parse::<i32>().ok());
+        entry.ins_code = auth
+            .ins
+            .and_then(|idx| row.get(idx).copied())
+            .filter(|v| *v != "." && *v != "?")
+            .and_then(|v| v.bytes().next())
+            .unwrap_or(b' ');
     }
     let atom = AtomSel {
         alt_loc: alt_byte,
         x,
         y,
         z,
+        b,
     };
     match atom_kind {
         AtomKind::N => pick_atom(&mut entry.n, atom),
@@ -539,15 +782,20 @@ struct AtomSel {
     x: f32,
     y: f32,
     z: f32,
+    b: f32,
 }
 
 #[derive(Debug, Default)]
 struct ResidueAccum {
     res_name: String,
+    /// Any atom of the residue came from a HETATM row.
+    hetatm: bool,
     n: Option<AtomSel>,
     ca: Option<AtomSel>,
     c: Option<AtomSel>,
     o: Option<AtomSel>,
+    auth_seq: Option<i32>,
+    ins_code: u8,
 }
 
 fn pick_atom(slot: &mut Option<AtomSel>, new_atom: AtomSel) {
@@ -561,163 +809,6 @@ fn pick_atom(slot: &mut Option<AtomSel>, new_atom: AtomSel) {
     }
 }
 
-fn map_residue_str(res_name: &str) -> u8 {
-    if res_name.eq_ignore_ascii_case("ALA") {
-        0
-    } else if res_name.eq_ignore_ascii_case("CYS") {
-        1
-    } else if res_name.eq_ignore_ascii_case("ASP") {
-        2
-    } else if res_name.eq_ignore_ascii_case("GLU") {
-        3
-    } else if res_name.eq_ignore_ascii_case("PHE") {
-        4
-    } else if res_name.eq_ignore_ascii_case("GLY") {
-        5
-    } else if res_name.eq_ignore_ascii_case("HIS") {
-        6
-    } else if res_name.eq_ignore_ascii_case("ILE") {
-        7
-    } else if res_name.eq_ignore_ascii_case("LYS") {
-        8
-    } else if res_name.eq_ignore_ascii_case("LEU") {
-        9
-    } else if res_name.eq_ignore_ascii_case("MET") {
-        10
-    } else if res_name.eq_ignore_ascii_case("ASN") {
-        11
-    } else if res_name.eq_ignore_ascii_case("PRO") {
-        12
-    } else if res_name.eq_ignore_ascii_case("GLN") {
-        13
-    } else if res_name.eq_ignore_ascii_case("ARG") {
-        14
-    } else if res_name.eq_ignore_ascii_case("SER") {
-        15
-    } else if res_name.eq_ignore_ascii_case("THR") {
-        16
-    } else if res_name.eq_ignore_ascii_case("VAL") {
-        17
-    } else if res_name.eq_ignore_ascii_case("TRP") {
-        18
-    } else if res_name.eq_ignore_ascii_case("TYR") {
-        19
-    } else {
-        20
-    }
-}
-
-fn write_atom_site_only(path: &Path) -> Result<PathBuf> {
-    let file = File::open(path).with_context(|| format!("open mmCIF {}", path.display()))?;
-    let reader = BufReader::new(file);
-
-    let mut in_loop = false;
-    let mut collecting_cols = false;
-    let mut loop_is_atom_site = false;
-    let mut cols: Vec<String> = Vec::new();
-    let mut data: Vec<String> = Vec::new();
-    let mut data_tokens: Vec<String> = Vec::new();
-    let mut chain_map: HashMap<String, String> = HashMap::new();
-    let mut next_chain_idx: u8 = 0;
-    let mut chain_col_idx: Option<usize> = None;
-
-    for line in reader.lines() {
-        let line = line?;
-        let trimmed = line.trim_end();
-
-        if trimmed.starts_with("loop_") {
-            in_loop = true;
-            collecting_cols = true;
-            loop_is_atom_site = false;
-            cols.clear();
-            continue;
-        }
-
-        if in_loop && collecting_cols {
-            if trimmed.starts_with('_') {
-                if trimmed.starts_with("_atom_site.") {
-                    loop_is_atom_site = true;
-                    cols.push(trimmed.to_string());
-                }
-                continue;
-            } else {
-                collecting_cols = false;
-                if loop_is_atom_site {
-                    chain_col_idx = cols
-                        .iter()
-                        .position(|col| col == "_atom_site.label_asym_id");
-                }
-            }
-        }
-
-        if in_loop {
-            if loop_is_atom_site {
-                if is_loop_terminator(trimmed) {
-                    break;
-                }
-                if !trimmed.is_empty() && !trimmed.starts_with('#') {
-                    tokenize_cif_line(trimmed, &mut data_tokens)?;
-                    let row_len = cols.len();
-                    while data_tokens.len() >= row_len && row_len > 0 {
-                        let mut row: Vec<String> = data_tokens.drain(0..row_len).collect();
-                        if let Some(idx) = chain_col_idx {
-                            if let Some(token) = row.get_mut(idx) {
-                                let mapped =
-                                    map_chain_id_token(token, &mut chain_map, &mut next_chain_idx)?;
-                                *token = mapped;
-                            }
-                        }
-                        data.push(row.join(" "));
-                    }
-                }
-            } else if is_loop_terminator(trimmed) {
-                if trimmed.starts_with("loop_") {
-                    in_loop = true;
-                    collecting_cols = true;
-                    loop_is_atom_site = false;
-                    cols.clear();
-                    chain_col_idx = None;
-                } else {
-                    in_loop = false;
-                }
-            }
-        }
-    }
-
-    if cols.is_empty() || data.is_empty() {
-        return Err(anyhow::anyhow!("mmCIF missing _atom_site loop"));
-    }
-
-    let mut output = String::from("data_kira\n#\nloop_\n");
-    for col in cols {
-        output.push_str(&col);
-        output.push('\n');
-    }
-    for row in data {
-        output.push_str(&row);
-        output.push('\n');
-    }
-    output.push_str("#\n");
-
-    let mut tmp_path = std::env::temp_dir();
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos();
-    tmp_path.push(format!(
-        "kira_atom_site_{}_{}.cif",
-        std::process::id(),
-        nanos
-    ));
-
-    let mut tmp = File::create(&tmp_path)
-        .with_context(|| format!("create temp mmCIF {}", tmp_path.display()))?;
-    tmp.write_all(output.as_bytes())
-        .with_context(|| format!("write temp mmCIF {}", tmp_path.display()))?;
-
-    Ok(tmp_path)
-}
-
 fn is_loop_terminator(line: &str) -> bool {
     let t = line.trim_start();
     t.is_empty()
@@ -728,109 +819,8 @@ fn is_loop_terminator(line: &str) -> bool {
         || t.starts_with('_')
 }
 
-fn tokenize_cif_line(line: &str, out: &mut Vec<String>) -> Result<()> {
-    let mut chars = line.chars().peekable();
-    while let Some(ch) = chars.peek().copied() {
-        if ch.is_whitespace() {
-            chars.next();
-            continue;
-        }
-        if ch == '\'' || ch == '"' {
-            let quote = ch;
-            chars.next();
-            let mut token = String::new();
-            while let Some(c) = chars.next() {
-                if c == quote {
-                    break;
-                }
-                token.push(c);
-            }
-            out.push(token);
-            continue;
-        }
-
-        let mut token = String::new();
-        while let Some(c) = chars.peek().copied() {
-            if c.is_whitespace() {
-                break;
-            }
-            token.push(c);
-            chars.next();
-        }
-        if !token.is_empty() {
-            out.push(token);
-        }
-    }
-    Ok(())
-}
-
-fn map_chain_id_token(
-    token: &str,
-    chain_map: &mut HashMap<String, String>,
-    next_chain_idx: &mut u8,
-) -> Result<String> {
-    if token == "." || token == "?" {
-        return Ok(token.to_string());
-    }
-    if let Some(mapped) = chain_map.get(token) {
-        return Ok(mapped.clone());
-    }
-    let mapped = bijective_base26_label(*next_chain_idx as u32);
-    *next_chain_idx = next_chain_idx
-        .checked_add(1)
-        .ok_or_else(|| anyhow::anyhow!("too many chains in mmCIF (over 256)"))?;
-    chain_map.insert(token.to_string(), mapped.clone());
-    Ok(mapped)
-}
-
-/// Numeric chain id used internally by `Protein::chain_id`. Returns a
-/// distinct value for every distinct chain in the assembly (up to 256).
-/// Previously `(idx % 26)` aliased chains 0 and 26, 27, …, into the same
-/// ASCII letter, silently corrupting downstream analysis on multimers.
 fn chain_id_to_ascii(idx: u8) -> u8 {
     idx
-}
-
-/// Bijective base-26 encoder (Excel-column style): 0→"A", 25→"Z", 26→"AA",
-/// 27→"AB", …. Used to serialize chain ids back to human-readable labels
-/// without collisions on large assemblies.
-pub(crate) fn bijective_base26_label(mut n: u32) -> String {
-    let mut buf = Vec::with_capacity(3);
-    n += 1;
-    while n > 0 {
-        n -= 1;
-        buf.push(b'A' + (n % 26) as u8);
-        n /= 26;
-    }
-    buf.reverse();
-    // SAFETY: bytes are guaranteed ASCII letters A-Z.
-    unsafe { String::from_utf8_unchecked(buf) }
-}
-
-fn map_residue(res_name: ResidueName) -> u8 {
-    match res_name {
-        ResidueName::ALA => 0,
-        ResidueName::CYS => 1,
-        ResidueName::ASP => 2,
-        ResidueName::GLU => 3,
-        ResidueName::PHE => 4,
-        ResidueName::GLY => 5,
-        ResidueName::HIS => 6,
-        ResidueName::ILE => 7,
-        ResidueName::LYS => 8,
-        ResidueName::LEU => 9,
-        ResidueName::MET => 10,
-        ResidueName::ASN => 11,
-        ResidueName::PRO => 12,
-        ResidueName::GLN => 13,
-        ResidueName::ARG => 14,
-        ResidueName::SER => 15,
-        ResidueName::THR => 16,
-        ResidueName::VAL => 17,
-        ResidueName::TRP => 18,
-        ResidueName::TYR => 19,
-        ResidueName::UNK => 20,
-    }
 }
 
 fn push_atom_or_nan(

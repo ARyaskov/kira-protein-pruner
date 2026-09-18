@@ -1,0 +1,4368 @@
+{
+  "entries": [
+    {
+      "bad_regions": {
+        "regions": [],
+        "total_bad_residues": 0
+      },
+      "input": "6VSB.pdb",
+      "input_verdict": "REJECT",
+      "parse": {
+        "confidence": {
+          "b_column": "b_factor",
+          "distinct_values": 64,
+          "experimental_metadata": true,
+          "max": 304.06,
+          "min": 46.49,
+          "predictor_metadata": false,
+          "reason": "experimental_metadata",
+          "residues_probed": 2905,
+          "scale_applied": 1.0,
+          "source": "auto",
+          "uniform_fraction": 1.0
+        },
+        "hetatm_residues": 0,
+        "missing_c": 0,
+        "missing_n": 0,
+        "missing_o": 0,
+        "residues_dropped_missing_ca": 0,
+        "residues_kept": 2905,
+        "residues_total": 2905,
+        "unknown_residue": 0
+      },
+      "recommended_action": "Use salvage candidate 1 (973 aa) for scaffold design",
+      "recommended_candidate": {
+        "auth_end": "1146",
+        "auth_start": "27",
+        "chain": "C",
+        "end_res": 972,
+        "index": 0,
+        "length": 973,
+        "start_res": 0
+      },
+      "reject": true,
+      "reject_reason": "steric_clashes:too_many",
+      "salvage_best_ready": true,
+      "salvage_candidates": [
+        {
+          "auth_end": "1146",
+          "auth_start": "27",
+          "chain": "C",
+          "end_res": 972,
+          "geometry": {
+            "approx_hbonds": {
+              "acceptor_residues": 519,
+              "backbone_backbone": 612,
+              "donor_residues": 548,
+              "hbonds_per_residue": 0.62898254,
+              "passes_thresholds": true,
+              "reject_reason": null,
+              "total_hbonds": 612
+            },
+            "backbone_geometry": {
+              "angle_outliers": 0,
+              "bond_outliers": 13,
+              "dihedral_outliers": 0,
+              "fraction_outliers": 0.0022325262,
+              "passes_thresholds": true,
+              "reject_reason": null,
+              "skipped_missing_atoms": 0,
+              "total_checked": 5823,
+              "worst_residues": [
+                39,
+                55,
+                97,
+                117,
+                176
+              ]
+            },
+            "binder": null,
+            "binder_risk": null,
+            "cb_clashes": {
+              "cb_clashes": 0,
+              "cb_inter_chain_clashes": 0,
+              "cb_severe_clashes": 0,
+              "passes_thresholds": true,
+              "reject_reason": null,
+              "worst_cb_overlap": 0.0,
+              "worst_pairs": []
+            },
+            "graph_invariants": {
+              "algebraic_connectivity": 0.0,
+              "component_count": 30,
+              "core_subgraph_density": 0.012618454,
+              "cycle_density": 1.7708119,
+              "cycle_rank": 1723,
+              "edge_count": 2666,
+              "max_k_core": 4,
+              "max_k_core_size": 576,
+              "node_count": 973,
+              "redundancy_index": 0.25138748
+            },
+            "knot": {
+              "knot_detected": false,
+              "passes_thresholds": true,
+              "reject_reason": null,
+              "residues_after_simplification": [
+                2
+              ],
+              "worst_chain": null
+            },
+            "net_charge": {
+              "charge_density": 0.006988695,
+              "histidine_count": 12,
+              "negative_count": 80,
+              "net_charge": -7,
+              "net_charge_ph7": -6.8,
+              "passes_thresholds": true,
+              "positive_count": 72,
+              "reject_reason": null
+            },
+            "packing_density": {
+              "packing_score": 0.99486125,
+              "passes_thresholds": true,
+              "reject_reason": null,
+              "void_fraction": 0.005138746
+            },
+            "passes_thresholds": false,
+            "plddt_masked_residues": 0,
+            "ramachandran": {
+              "allowed": 50,
+              "cis_non_pro_count": 0,
+              "cis_pro_count": 0,
+              "favored": 893,
+              "favored_fraction": 0.9449735,
+              "omega_evaluated": 945,
+              "omega_trans_outliers": 0,
+              "outlier": 2,
+              "outlier_fraction": 0.0021164021,
+              "passes_thresholds": true,
+              "reject_reason": null,
+              "total_evaluated": 945,
+              "worst_residues": [
+                504,
+                813
+              ]
+            },
+            "reject_reasons": [
+              "steric_clashes:too_many"
+            ],
+            "sap": {
+              "max_sap": 1.7644997,
+              "mean_sap_top10": 1.4198805,
+              "passes_thresholds": true,
+              "reject_reason": null,
+              "sap_high_count": 22,
+              "sap_high_fraction": 0.022610484,
+              "worst_residues": [
+                595,
+                74,
+                346,
+                83,
+                822
+              ]
+            },
+            "steric_clashes": {
+              "collapsed_window_count": 2,
+              "inter_chain_clashes": 0,
+              "inter_chain_severe_clashes": 0,
+              "passes_thresholds": false,
+              "reject_reason": "steric_clashes:too_many",
+              "severe_clashes": 2,
+              "total_clashes": 40,
+              "worst_overlap": 0.82774425,
+              "worst_pairs": [
+                [
+                  250,
+                  278
+                ],
+                [
+                  461,
+                  474
+                ],
+                [
+                  510,
+                  517
+                ],
+                [
+                  22,
+                  193
+                ],
+                [
+                  308,
+                  410
+                ]
+              ]
+            },
+            "topo_fragility": null,
+            "unsatisfied_polar": {
+              "buried_polar_atoms": 931,
+              "passes_thresholds": true,
+              "rate_per_residue": 0.28160328,
+              "reject_reason": null,
+              "unsatisfied_buried_polar_count": 274,
+              "unsatisfied_co": 160,
+              "unsatisfied_fraction": 0.2943072,
+              "unsatisfied_nh": 114,
+              "worst_residues": [
+                6,
+                8,
+                9,
+                10,
+                11
+              ]
+            }
+          },
+          "kept_residues": 973,
+          "salvage_score": {
+            "contact_score": 1.0,
+            "len_score": 1.0,
+            "loop_score": 0.68982536,
+            "purity_score": 1.0,
+            "score": 0.9224564
+          },
+          "stage2": {
+            "chain_count": 1,
+            "contacts_per_residue": 4.704008,
+            "fragment_count": 1,
+            "largest_fragment_fraction": 1.0,
+            "max_fragments_per_chain": 1,
+            "min_chain_intact_fraction": 1.0,
+            "radius_of_gyration": 43.530235
+          },
+          "stage2_1": {
+            "domain_class": "SingleDomain",
+            "domain_count": 0,
+            "domains": []
+          },
+          "stage2_2": {
+            "disordered_like": 11,
+            "flexible_regions": [
+              {
+                "auth_end": "28",
+                "auth_start": "27",
+                "chain": "C",
+                "class": "LinkerLike",
+                "end_res": 1,
+                "start_res": 0
+              },
+              {
+                "auth_end": "47",
+                "auth_start": "32",
+                "chain": "C",
+                "class": "DisorderedLike",
+                "end_res": 20,
+                "start_res": 5
+              },
+              {
+                "auth_end": "59",
+                "auth_start": "56",
+                "chain": "C",
+                "class": "LinkerLike",
+                "end_res": 32,
+                "start_res": 29
+              },
+              {
+                "auth_end": "89",
+                "auth_start": "63",
+                "chain": "C",
+                "class": "Hinge",
+                "end_res": 49,
+                "start_res": 36
+              },
+              {
+                "auth_end": "103",
+                "auth_start": "95",
+                "chain": "C",
+                "class": "Hinge",
+                "end_res": 60,
+                "start_res": 55
+              },
+              {
+                "auth_end": "115",
+                "auth_start": "108",
+                "chain": "C",
+                "class": "LinkerLike",
+                "end_res": 72,
+                "start_res": 65
+              },
+              {
+                "auth_end": "125",
+                "auth_start": "122",
+                "chain": "C",
+                "class": "LinkerLike",
+                "end_res": 82,
+                "start_res": 79
+              },
+              {
+                "auth_end": "168",
+                "auth_start": "130",
+                "chain": "C",
+                "class": "DisorderedLike",
+                "end_res": 109,
+                "start_res": 87
+              },
+              {
+                "auth_end": "187",
+                "auth_start": "173",
+                "chain": "C",
+                "class": "LinkerLike",
+                "end_res": 118,
+                "start_res": 114
+              },
+              {
+                "auth_end": "199",
+                "auth_start": "198",
+                "chain": "C",
+                "class": "LinkerLike",
+                "end_res": 130,
+                "start_res": 129
+              },
+              {
+                "auth_end": "236",
+                "auth_start": "210",
+                "chain": "C",
+                "class": "DisorderedLike",
+                "end_res": 167,
+                "start_res": 141
+              },
+              {
+                "auth_end": "264",
+                "auth_start": "241",
+                "chain": "C",
+                "class": "LinkerLike",
+                "end_res": 180,
+                "start_res": 172
+              },
+              {
+                "auth_end": "270",
+                "auth_start": "268",
+                "chain": "C",
+                "class": "LinkerLike",
+                "end_res": 186,
+                "start_res": 184
+              },
+              {
+                "auth_end": "286",
+                "auth_start": "280",
+                "chain": "C",
+                "class": "Hinge",
+                "end_res": 202,
+                "start_res": 196
+              },
+              {
+                "auth_end": "294",
+                "auth_start": "291",
+                "chain": "C",
+                "class": "LinkerLike",
+                "end_res": 210,
+                "start_res": 207
+              },
+              {
+                "auth_end": "310",
+                "auth_start": "304",
+                "chain": "C",
+                "class": "Hinge",
+                "end_res": 226,
+                "start_res": 220
+              },
+              {
+                "auth_end": "315",
+                "auth_start": "315",
+                "chain": "C",
+                "class": "LinkerLike",
+                "end_res": 231,
+                "start_res": 231
+              },
+              {
+                "auth_end": "338",
+                "auth_start": "320",
+                "chain": "C",
+                "class": "DisorderedLike",
+                "end_res": 254,
+                "start_res": 236
+              },
+              {
+                "auth_end": "353",
+                "auth_start": "343",
+                "chain": "C",
+                "class": "Hinge",
+                "end_res": 269,
+                "start_res": 259
+              },
+              {
+                "auth_end": "365",
+                "auth_start": "359",
+                "chain": "C",
+                "class": "LinkerLike",
+                "end_res": 281,
+                "start_res": 275
+              },
+              {
+                "auth_end": "375",
+                "auth_start": "371",
+                "chain": "C",
+                "class": "LinkerLike",
+                "end_res": 291,
+                "start_res": 287
+              },
+              {
+                "auth_end": "383",
+                "auth_start": "381",
+                "chain": "C",
+                "class": "LinkerLike",
+                "end_res": 299,
+                "start_res": 297
+              },
+              {
+                "auth_end": "393",
+                "auth_start": "390",
+                "chain": "C",
+                "class": "LinkerLike",
+                "end_res": 309,
+                "start_res": 306
+              },
+              {
+                "auth_end": "404",
+                "auth_start": "404",
+                "chain": "C",
+                "class": "LinkerLike",
+                "end_res": 320,
+                "start_res": 320
+              },
+              {
+                "auth_end": "416",
+                "auth_start": "410",
+                "chain": "C",
+                "class": "LinkerLike",
+                "end_res": 332,
+                "start_res": 326
+              },
+              {
+                "auth_end": "431",
+                "auth_start": "423",
+                "chain": "C",
+                "class": "LinkerLike",
+                "end_res": 347,
+                "start_res": 339
+              },
+              {
+                "auth_end": "450",
+                "auth_start": "438",
+                "chain": "C",
+                "class": "Hinge",
+                "end_res": 361,
+                "start_res": 354
+              },
+              {
+                "auth_end": "492",
+                "auth_start": "454",
+                "chain": "C",
+                "class": "DisorderedLike",
+                "end_res": 383,
+                "start_res": 365
+              },
+              {
+                "auth_end": "506",
+                "auth_start": "496",
+                "chain": "C",
+                "class": "LinkerLike",
+                "end_res": 393,
+                "start_res": 387
+              },
+              {
+                "auth_end": "537",
+                "auth_start": "517",
+                "chain": "C",
+                "class": "DisorderedLike",
+                "end_res": 424,
+                "start_res": 404
+              },
+              {
+                "auth_end": "545",
+                "auth_start": "544",
+                "chain": "C",
+                "class": "LinkerLike",
+                "end_res": 432,
+                "start_res": 431
+              },
+              {
+                "auth_end": "574",
+                "auth_start": "555",
+                "chain": "C",
+                "class": "DisorderedLike",
+                "end_res": 461,
+                "start_res": 442
+              },
+              {
+                "auth_end": "583",
+                "auth_start": "578",
+                "chain": "C",
+                "class": "LinkerLike",
+                "end_res": 470,
+                "start_res": 465
+              },
+              {
+                "auth_end": "591",
+                "auth_start": "589",
+                "chain": "C",
+                "class": "LinkerLike",
+                "end_res": 478,
+                "start_res": 476
+              },
+              {
+                "auth_end": "608",
+                "auth_start": "600",
+                "chain": "C",
+                "class": "LinkerLike",
+                "end_res": 495,
+                "start_res": 487
+              },
+              {
+                "auth_end": "641",
+                "auth_start": "614",
+                "chain": "C",
+                "class": "LinkerLike",
+                "end_res": 508,
+                "start_res": 501
+              },
+              {
+                "auth_end": "647",
+                "auth_start": "645",
+                "chain": "C",
+                "class": "LinkerLike",
+                "end_res": 514,
+                "start_res": 512
+              },
+              {
+                "auth_end": "691",
+                "auth_start": "652",
+                "chain": "C",
+                "class": "DisorderedLike",
+                "end_res": 544,
+                "start_res": 519
+              },
+              {
+                "auth_end": "701",
+                "auth_start": "698",
+                "chain": "C",
+                "class": "LinkerLike",
+                "end_res": 554,
+                "start_res": 551
+              },
+              {
+                "auth_end": "710",
+                "auth_start": "705",
+                "chain": "C",
+                "class": "LinkerLike",
+                "end_res": 563,
+                "start_res": 558
+              },
+              {
+                "auth_end": "716",
+                "auth_start": "716",
+                "chain": "C",
+                "class": "LinkerLike",
+                "end_res": 569,
+                "start_res": 569
+              },
+              {
+                "auth_end": "732",
+                "auth_start": "729",
+                "chain": "C",
+                "class": "LinkerLike",
+                "end_res": 585,
+                "start_res": 582
+              },
+              {
+                "auth_end": "737",
+                "auth_start": "737",
+                "chain": "C",
+                "class": "LinkerLike",
+                "end_res": 590,
+                "start_res": 590
+              },
+              {
+                "auth_end": "746",
+                "auth_start": "743",
+                "chain": "C",
+                "class": "LinkerLike",
+                "end_res": 599,
+                "start_res": 596
+              },
+              {
+                "auth_end": "758",
+                "auth_start": "757",
+                "chain": "C",
+                "class": "LinkerLike",
+                "end_res": 611,
+                "start_res": 610
+              },
+              {
+                "auth_end": "816",
+                "auth_start": "783",
+                "chain": "C",
+                "class": "DisorderedLike",
+                "end_res": 666,
+                "start_res": 636
+              },
+              {
+                "auth_end": "857",
+                "auth_start": "826",
+                "chain": "C",
+                "class": "LinkerLike",
+                "end_res": 683,
+                "start_res": 676
+              },
+              {
+                "auth_end": "866",
+                "auth_start": "862",
+                "chain": "C",
+                "class": "LinkerLike",
+                "end_res": 692,
+                "start_res": 688
+              },
+              {
+                "auth_end": "897",
+                "auth_start": "884",
+                "chain": "C",
+                "class": "LinkerLike",
+                "end_res": 723,
+                "start_res": 710
+              },
+              {
+                "auth_end": "913",
+                "auth_start": "910",
+                "chain": "C",
+                "class": "LinkerLike",
+                "end_res": 739,
+                "start_res": 736
+              },
+              {
+                "auth_end": "919",
+                "auth_start": "919",
+                "chain": "C",
+                "class": "LinkerLike",
+                "end_res": 745,
+                "start_res": 745
+              },
+              {
+                "auth_end": "945",
+                "auth_start": "941",
+                "chain": "C",
+                "class": "LinkerLike",
+                "end_res": 771,
+                "start_res": 767
+              },
+              {
+                "auth_end": "976",
+                "auth_start": "968",
+                "chain": "C",
+                "class": "LinkerLike",
+                "end_res": 802,
+                "start_res": 794
+              },
+              {
+                "auth_end": "985",
+                "auth_start": "983",
+                "chain": "C",
+                "class": "LinkerLike",
+                "end_res": 811,
+                "start_res": 809
+              },
+              {
+                "auth_end": "1049",
+                "auth_start": "1034",
+                "chain": "C",
+                "class": "DisorderedLike",
+                "end_res": 875,
+                "start_res": 860
+              },
+              {
+                "auth_end": "1058",
+                "auth_start": "1055",
+                "chain": "C",
+                "class": "LinkerLike",
+                "end_res": 884,
+                "start_res": 881
+              },
+              {
+                "auth_end": "1071",
+                "auth_start": "1071",
+                "chain": "C",
+                "class": "LinkerLike",
+                "end_res": 897,
+                "start_res": 897
+              },
+              {
+                "auth_end": "1080",
+                "auth_start": "1079",
+                "chain": "C",
+                "class": "LinkerLike",
+                "end_res": 906,
+                "start_res": 905
+              },
+              {
+                "auth_end": "1085",
+                "auth_start": "1084",
+                "chain": "C",
+                "class": "LinkerLike",
+                "end_res": 911,
+                "start_res": 910
+              },
+              {
+                "auth_end": "1093",
+                "auth_start": "1091",
+                "chain": "C",
+                "class": "LinkerLike",
+                "end_res": 919,
+                "start_res": 917
+              },
+              {
+                "auth_end": "1101",
+                "auth_start": "1098",
+                "chain": "C",
+                "class": "LinkerLike",
+                "end_res": 927,
+                "start_res": 924
+              },
+              {
+                "auth_end": "1119",
+                "auth_start": "1106",
+                "chain": "C",
+                "class": "Hinge",
+                "end_res": 945,
+                "start_res": 932
+              },
+              {
+                "auth_end": "1146",
+                "auth_start": "1123",
+                "chain": "C",
+                "class": "DisorderedLike",
+                "end_res": 972,
+                "start_res": 949
+              }
+            ],
+            "hinge": 7,
+            "linker_like": 45
+          },
+          "stage2_3": {
+            "compactness_score": 0.4,
+            "contact_density_score": 0.78400135,
+            "secondary_structure_balance_score": 0.4421423,
+            "stability_score": 0.48309782
+          },
+          "stage2_4": {
+            "designability_class": "C_MajorRedesign"
+          },
+          "stage2_5": {
+            "helix_loop_helix": 3,
+            "helix_residues": 214,
+            "helix_segments": 17,
+            "long_loop_residues": 416,
+            "loop_fraction": 0.42754367,
+            "loop_residues": 416,
+            "loop_segments": 63,
+            "max_helix_len": 48,
+            "max_loop_len": 31,
+            "max_strand_len": 12,
+            "short_loop_residues": 96,
+            "ss_method": "dssp",
+            "strand_residues": 247,
+            "strand_segments": 45
+          },
+          "stage3_0": {
+            "has_candidate_interface": false,
+            "interface_filters": {
+              "area": {
+                "interface_area": 0.0,
+                "passes_thresholds": false,
+                "reject_reason": "interface_area:too_small"
+              },
+              "buried_polar": {
+                "fraction_per_interface_residue": 0.0,
+                "interface_residue_count": 0,
+                "passes_thresholds": true,
+                "reject_reason": null,
+                "unsatisfied_buried_polar_count": 0
+              },
+              "contact_density": {
+                "contact_density": 0.0,
+                "passes_thresholds": false,
+                "reject_reason": "interface_contact_density:too_low",
+                "total_contacts": 0
+              },
+              "energy": {
+                "interface_energy_score": 0.0,
+                "passes_thresholds": true,
+                "reject_reason": null
+              },
+              "passes_thresholds": false,
+              "reject_reasons": [
+                "interface_area:too_small",
+                "interface_contact_density:too_low"
+              ],
+              "shape": {
+                "gap_count": 0,
+                "interface_residue_count": 0,
+                "overlap_count": 0,
+                "passes_thresholds": true,
+                "reject_reason": null,
+                "shape_score": 0.0
+              }
+            },
+            "interface_patches": [],
+            "surface_fraction": 0.04008222,
+            "surface_residue_count": 39
+          },
+          "stage3_1": {
+            "cavity_count": 0,
+            "core_packing_score": 0.8666667,
+            "largest_cavity_score": 0.0,
+            "mean_core_density": 16.820107,
+            "min_core_density": 8.0,
+            "packing_warning": null
+          },
+          "stage3_2": {
+            "has_symmetry": true,
+            "repeat_count": 1,
+            "repeat_length_estimate": 12,
+            "symmetry_hint": "RepeatLike"
+          },
+          "stage3_3": {
+            "motif_contamination_score": 0.0,
+            "motif_flags": []
+          },
+          "stage4_0": {
+            "per_mode_verdicts": {
+              "binder": "NotRecommended",
+              "enzyme": "NotRecommended",
+              "scaffold": "NotRecommended"
+            }
+          },
+          "stage4_1": {
+            "recommended_action": "Candidate segment not recommended for scaffold",
+            "recommended_candidate": null
+          },
+          "start_res": 0
+        },
+        {
+          "auth_end": "1146",
+          "auth_start": "27",
+          "chain": "A",
+          "end_res": 958,
+          "geometry": {
+            "approx_hbonds": {
+              "acceptor_residues": 517,
+              "backbone_backbone": 604,
+              "donor_residues": 550,
+              "hbonds_per_residue": 0.62982273,
+              "passes_thresholds": true,
+              "reject_reason": null,
+              "total_hbonds": 604
+            },
+            "backbone_geometry": {
+              "angle_outliers": 0,
+              "bond_outliers": 13,
+              "dihedral_outliers": 0,
+              "fraction_outliers": 0.002265203,
+              "passes_thresholds": true,
+              "reject_reason": null,
+              "skipped_missing_atoms": 0,
+              "total_checked": 5739,
+              "worst_residues": [
+                39,
+                56,
+                100,
+                121,
+                181
+              ]
+            },
+            "binder": null,
+            "binder_risk": null,
+            "cb_clashes": {
+              "cb_clashes": 0,
+              "cb_inter_chain_clashes": 0,
+              "cb_severe_clashes": 0,
+              "passes_thresholds": true,
+              "reject_reason": null,
+              "worst_cb_overlap": 0.0,
+              "worst_pairs": []
+            },
+            "graph_invariants": {
+              "algebraic_connectivity": 0.0,
+              "component_count": 34,
+              "core_subgraph_density": 0.012394602,
+              "cycle_density": 1.746611,
+              "cycle_rank": 1675,
+              "edge_count": 2600,
+              "max_k_core": 4,
+              "max_k_core_size": 567,
+              "node_count": 959,
+              "redundancy_index": 0.24977405
+            },
+            "knot": {
+              "knot_detected": false,
+              "passes_thresholds": true,
+              "reject_reason": null,
+              "residues_after_simplification": [
+                2
+              ],
+              "worst_chain": null
+            },
+            "net_charge": {
+              "charge_density": 0.006047967,
+              "histidine_count": 12,
+              "negative_count": 78,
+              "net_charge": -6,
+              "net_charge_ph7": -5.8,
+              "passes_thresholds": true,
+              "positive_count": 71,
+              "reject_reason": null
+            },
+            "packing_density": {
+              "packing_score": 0.9979145,
+              "passes_thresholds": true,
+              "reject_reason": null,
+              "void_fraction": 0.0020855058
+            },
+            "passes_thresholds": false,
+            "plddt_masked_residues": 0,
+            "ramachandran": {
+              "allowed": 51,
+              "cis_non_pro_count": 0,
+              "cis_pro_count": 0,
+              "favored": 878,
+              "favored_fraction": 0.94307196,
+              "omega_evaluated": 931,
+              "omega_trans_outliers": 0,
+              "outlier": 2,
+              "outlier_fraction": 0.0021482278,
+              "passes_thresholds": true,
+              "reject_reason": null,
+              "total_evaluated": 931,
+              "worst_residues": [
+                583,
+                700
+              ]
+            },
+            "reject_reasons": [
+              "steric_clashes:too_many"
+            ],
+            "sap": {
+              "max_sap": 1.7307177,
+              "mean_sap_top10": 1.4230752,
+              "passes_thresholds": true,
+              "reject_reason": null,
+              "sap_high_count": 17,
+              "sap_high_fraction": 0.0177268,
+              "worst_residues": [
+                77,
+                347,
+                581,
+                349,
+                283
+              ]
+            },
+            "steric_clashes": {
+              "collapsed_window_count": 2,
+              "inter_chain_clashes": 0,
+              "inter_chain_severe_clashes": 0,
+              "passes_thresholds": false,
+              "reject_reason": "steric_clashes:too_many",
+              "severe_clashes": 1,
+              "total_clashes": 32,
+              "worst_overlap": 0.70943546,
+              "worst_pairs": [
+                [
+                  446,
+                  459
+                ],
+                [
+                  273,
+                  310
+                ],
+                [
+                  363,
+                  367
+                ],
+                [
+                  866,
+                  873
+                ],
+                [
+                  599,
+                  603
+                ]
+              ]
+            },
+            "topo_fragility": null,
+            "unsatisfied_polar": {
+              "buried_polar_atoms": 904,
+              "passes_thresholds": true,
+              "rate_per_residue": 0.27632952,
+              "reject_reason": null,
+              "unsatisfied_buried_polar_count": 265,
+              "unsatisfied_co": 152,
+              "unsatisfied_fraction": 0.2931416,
+              "unsatisfied_nh": 113,
+              "worst_residues": [
+                3,
+                6,
+                7,
+                8,
+                9
+              ]
+            }
+          },
+          "kept_residues": 959,
+          "salvage_score": {
+            "contact_score": 1.0,
+            "len_score": 1.0,
+            "loop_score": 0.61063606,
+            "purity_score": 1.0,
+            "score": 0.90265906
+          },
+          "stage2": {
+            "chain_count": 1,
+            "contacts_per_residue": 4.677789,
+            "fragment_count": 1,
+            "largest_fragment_fraction": 1.0,
+            "max_fragments_per_chain": 1,
+            "min_chain_intact_fraction": 1.0,
+            "radius_of_gyration": 45.46629
+          },
+          "stage2_1": {
+            "domain_class": "SingleDomain",
+            "domain_count": 0,
+            "domains": []
+          },
+          "stage2_2": {
+            "disordered_like": 10,
+            "flexible_regions": [
+              {
+                "auth_end": "27",
+                "auth_start": "27",
+                "chain": "A",
+                "class": "LinkerLike",
+                "end_res": 0,
+                "start_res": 0
+              },
+              {
+                "auth_end": "47",
+                "auth_start": "32",
+                "chain": "A",
+                "class": "DisorderedLike",
+                "end_res": 20,
+                "start_res": 5
+              },
+              {
+                "auth_end": "59",
+                "auth_start": "52",
+                "chain": "A",
+                "class": "LinkerLike",
+                "end_res": 32,
+                "start_res": 25
+              },
+              {
+                "auth_end": "89",
+                "auth_start": "66",
+                "chain": "A",
+                "class": "Hinge",
+                "end_res": 50,
+                "start_res": 39
+              },
+              {
+                "auth_end": "102",
+                "auth_start": "95",
+                "chain": "A",
+                "class": "Hinge",
+                "end_res": 60,
+                "start_res": 56
+              },
+              {
+                "auth_end": "115",
+                "auth_start": "108",
+                "chain": "A",
+                "class": "LinkerLike",
+                "end_res": 73,
+                "start_res": 66
+              },
+              {
+                "auth_end": "125",
+                "auth_start": "122",
+                "chain": "A",
+                "class": "LinkerLike",
+                "end_res": 83,
+                "start_res": 80
+              },
+              {
+                "auth_end": "168",
+                "auth_start": "130",
+                "chain": "A",
+                "class": "DisorderedLike",
+                "end_res": 113,
+                "start_res": 88
+              },
+              {
+                "auth_end": "187",
+                "auth_start": "173",
+                "chain": "A",
+                "class": "LinkerLike",
+                "end_res": 122,
+                "start_res": 118
+              },
+              {
+                "auth_end": "199",
+                "auth_start": "198",
+                "chain": "A",
+                "class": "LinkerLike",
+                "end_res": 134,
+                "start_res": 133
+              },
+              {
+                "auth_end": "222",
+                "auth_start": "210",
+                "chain": "A",
+                "class": "Hinge",
+                "end_res": 157,
+                "start_res": 145
+              },
+              {
+                "auth_end": "237",
+                "auth_start": "226",
+                "chain": "A",
+                "class": "Hinge",
+                "end_res": 172,
+                "start_res": 161
+              },
+              {
+                "auth_end": "264",
+                "auth_start": "241",
+                "chain": "A",
+                "class": "Hinge",
+                "end_res": 185,
+                "start_res": 176
+              },
+              {
+                "auth_end": "274",
+                "auth_start": "270",
+                "chain": "A",
+                "class": "LinkerLike",
+                "end_res": 195,
+                "start_res": 191
+              },
+              {
+                "auth_end": "286",
+                "auth_start": "280",
+                "chain": "A",
+                "class": "Hinge",
+                "end_res": 207,
+                "start_res": 201
+              },
+              {
+                "auth_end": "296",
+                "auth_start": "291",
+                "chain": "A",
+                "class": "Hinge",
+                "end_res": 217,
+                "start_res": 212
+              },
+              {
+                "auth_end": "310",
+                "auth_start": "304",
+                "chain": "A",
+                "class": "LinkerLike",
+                "end_res": 231,
+                "start_res": 225
+              },
+              {
+                "auth_end": "315",
+                "auth_start": "315",
+                "chain": "A",
+                "class": "LinkerLike",
+                "end_res": 236,
+                "start_res": 236
+              },
+              {
+                "auth_end": "337",
+                "auth_start": "320",
+                "chain": "A",
+                "class": "Hinge",
+                "end_res": 252,
+                "start_res": 241
+              },
+              {
+                "auth_end": "353",
+                "auth_start": "343",
+                "chain": "A",
+                "class": "LinkerLike",
+                "end_res": 268,
+                "start_res": 258
+              },
+              {
+                "auth_end": "375",
+                "auth_start": "359",
+                "chain": "A",
+                "class": "DisorderedLike",
+                "end_res": 290,
+                "start_res": 274
+              },
+              {
+                "auth_end": "383",
+                "auth_start": "380",
+                "chain": "A",
+                "class": "LinkerLike",
+                "end_res": 298,
+                "start_res": 295
+              },
+              {
+                "auth_end": "393",
+                "auth_start": "390",
+                "chain": "A",
+                "class": "LinkerLike",
+                "end_res": 308,
+                "start_res": 305
+              },
+              {
+                "auth_end": "404",
+                "auth_start": "403",
+                "chain": "A",
+                "class": "LinkerLike",
+                "end_res": 319,
+                "start_res": 318
+              },
+              {
+                "auth_end": "416",
+                "auth_start": "410",
+                "chain": "A",
+                "class": "LinkerLike",
+                "end_res": 331,
+                "start_res": 325
+              },
+              {
+                "auth_end": "431",
+                "auth_start": "422",
+                "chain": "A",
+                "class": "LinkerLike",
+                "end_res": 346,
+                "start_res": 337
+              },
+              {
+                "auth_end": "507",
+                "auth_start": "438",
+                "chain": "A",
+                "class": "DisorderedLike",
+                "end_res": 379,
+                "start_res": 353
+              },
+              {
+                "auth_end": "537",
+                "auth_start": "517",
+                "chain": "A",
+                "class": "DisorderedLike",
+                "end_res": 409,
+                "start_res": 389
+              },
+              {
+                "auth_end": "548",
+                "auth_start": "541",
+                "chain": "A",
+                "class": "LinkerLike",
+                "end_res": 420,
+                "start_res": 413
+              },
+              {
+                "auth_end": "574",
+                "auth_start": "555",
+                "chain": "A",
+                "class": "DisorderedLike",
+                "end_res": 446,
+                "start_res": 427
+              },
+              {
+                "auth_end": "583",
+                "auth_start": "578",
+                "chain": "A",
+                "class": "LinkerLike",
+                "end_res": 455,
+                "start_res": 450
+              },
+              {
+                "auth_end": "591",
+                "auth_start": "589",
+                "chain": "A",
+                "class": "LinkerLike",
+                "end_res": 463,
+                "start_res": 461
+              },
+              {
+                "auth_end": "608",
+                "auth_start": "600",
+                "chain": "A",
+                "class": "LinkerLike",
+                "end_res": 480,
+                "start_res": 472
+              },
+              {
+                "auth_end": "691",
+                "auth_start": "613",
+                "chain": "A",
+                "class": "DisorderedLike",
+                "end_res": 530,
+                "start_res": 485
+              },
+              {
+                "auth_end": "710",
+                "auth_start": "698",
+                "chain": "A",
+                "class": "LinkerLike",
+                "end_res": 549,
+                "start_res": 537
+              },
+              {
+                "auth_end": "716",
+                "auth_start": "716",
+                "chain": "A",
+                "class": "LinkerLike",
+                "end_res": 555,
+                "start_res": 555
+              },
+              {
+                "auth_end": "732",
+                "auth_start": "729",
+                "chain": "A",
+                "class": "LinkerLike",
+                "end_res": 571,
+                "start_res": 568
+              },
+              {
+                "auth_end": "737",
+                "auth_start": "737",
+                "chain": "A",
+                "class": "LinkerLike",
+                "end_res": 576,
+                "start_res": 576
+              },
+              {
+                "auth_end": "746",
+                "auth_start": "743",
+                "chain": "A",
+                "class": "LinkerLike",
+                "end_res": 585,
+                "start_res": 582
+              },
+              {
+                "auth_end": "758",
+                "auth_start": "757",
+                "chain": "A",
+                "class": "LinkerLike",
+                "end_res": 597,
+                "start_res": 596
+              },
+              {
+                "auth_end": "787",
+                "auth_start": "783",
+                "chain": "A",
+                "class": "LinkerLike",
+                "end_res": 626,
+                "start_res": 622
+              },
+              {
+                "auth_end": "816",
+                "auth_start": "791",
+                "chain": "A",
+                "class": "DisorderedLike",
+                "end_res": 652,
+                "start_res": 630
+              },
+              {
+                "auth_end": "857",
+                "auth_start": "826",
+                "chain": "A",
+                "class": "LinkerLike",
+                "end_res": 669,
+                "start_res": 662
+              },
+              {
+                "auth_end": "866",
+                "auth_start": "862",
+                "chain": "A",
+                "class": "LinkerLike",
+                "end_res": 678,
+                "start_res": 674
+              },
+              {
+                "auth_end": "884",
+                "auth_start": "884",
+                "chain": "A",
+                "class": "LinkerLike",
+                "end_res": 696,
+                "start_res": 696
+              },
+              {
+                "auth_end": "897",
+                "auth_start": "890",
+                "chain": "A",
+                "class": "LinkerLike",
+                "end_res": 709,
+                "start_res": 702
+              },
+              {
+                "auth_end": "912",
+                "auth_start": "910",
+                "chain": "A",
+                "class": "LinkerLike",
+                "end_res": 724,
+                "start_res": 722
+              },
+              {
+                "auth_end": "919",
+                "auth_start": "919",
+                "chain": "A",
+                "class": "LinkerLike",
+                "end_res": 731,
+                "start_res": 731
+              },
+              {
+                "auth_end": "945",
+                "auth_start": "941",
+                "chain": "A",
+                "class": "LinkerLike",
+                "end_res": 757,
+                "start_res": 753
+              },
+              {
+                "auth_end": "976",
+                "auth_start": "968",
+                "chain": "A",
+                "class": "LinkerLike",
+                "end_res": 788,
+                "start_res": 780
+              },
+              {
+                "auth_end": "985",
+                "auth_start": "984",
+                "chain": "A",
+                "class": "LinkerLike",
+                "end_res": 797,
+                "start_res": 796
+              },
+              {
+                "auth_end": "1049",
+                "auth_start": "1033",
+                "chain": "A",
+                "class": "DisorderedLike",
+                "end_res": 861,
+                "start_res": 845
+              },
+              {
+                "auth_end": "1058",
+                "auth_start": "1055",
+                "chain": "A",
+                "class": "LinkerLike",
+                "end_res": 870,
+                "start_res": 867
+              },
+              {
+                "auth_end": "1071",
+                "auth_start": "1071",
+                "chain": "A",
+                "class": "LinkerLike",
+                "end_res": 883,
+                "start_res": 883
+              },
+              {
+                "auth_end": "1080",
+                "auth_start": "1079",
+                "chain": "A",
+                "class": "LinkerLike",
+                "end_res": 892,
+                "start_res": 891
+              },
+              {
+                "auth_end": "1085",
+                "auth_start": "1084",
+                "chain": "A",
+                "class": "LinkerLike",
+                "end_res": 897,
+                "start_res": 896
+              },
+              {
+                "auth_end": "1093",
+                "auth_start": "1091",
+                "chain": "A",
+                "class": "LinkerLike",
+                "end_res": 905,
+                "start_res": 903
+              },
+              {
+                "auth_end": "1100",
+                "auth_start": "1099",
+                "chain": "A",
+                "class": "LinkerLike",
+                "end_res": 912,
+                "start_res": 911
+              },
+              {
+                "auth_end": "1119",
+                "auth_start": "1106",
+                "chain": "A",
+                "class": "Hinge",
+                "end_res": 931,
+                "start_res": 918
+              },
+              {
+                "auth_end": "1140",
+                "auth_start": "1123",
+                "chain": "A",
+                "class": "DisorderedLike",
+                "end_res": 952,
+                "start_res": 935
+              },
+              {
+                "auth_end": "1146",
+                "auth_start": "1145",
+                "chain": "A",
+                "class": "LinkerLike",
+                "end_res": 958,
+                "start_res": 957
+              }
+            ],
+            "hinge": 9,
+            "linker_like": 42
+          },
+          "stage2_3": {
+            "compactness_score": 0.4,
+            "contact_density_score": 0.77963156,
+            "secondary_structure_balance_score": 0.45278442,
+            "stability_score": 0.48477817
+          },
+          "stage2_4": {
+            "designability_class": "C_MajorRedesign"
+          },
+          "stage2_5": {
+            "helix_loop_helix": 4,
+            "helix_residues": 217,
+            "helix_segments": 18,
+            "long_loop_residues": 429,
+            "loop_fraction": 0.447341,
+            "loop_residues": 429,
+            "loop_segments": 61,
+            "max_helix_len": 47,
+            "max_loop_len": 46,
+            "max_strand_len": 12,
+            "short_loop_residues": 86,
+            "ss_method": "dssp",
+            "strand_residues": 227,
+            "strand_segments": 42
+          },
+          "stage3_0": {
+            "has_candidate_interface": false,
+            "interface_filters": {
+              "area": {
+                "interface_area": 0.0,
+                "passes_thresholds": false,
+                "reject_reason": "interface_area:too_small"
+              },
+              "buried_polar": {
+                "fraction_per_interface_residue": 0.0,
+                "interface_residue_count": 0,
+                "passes_thresholds": true,
+                "reject_reason": null,
+                "unsatisfied_buried_polar_count": 0
+              },
+              "contact_density": {
+                "contact_density": 0.0,
+                "passes_thresholds": false,
+                "reject_reason": "interface_contact_density:too_low",
+                "total_contacts": 0
+              },
+              "energy": {
+                "interface_energy_score": 0.0,
+                "passes_thresholds": true,
+                "reject_reason": null
+              },
+              "passes_thresholds": false,
+              "reject_reasons": [
+                "interface_area:too_small",
+                "interface_contact_density:too_low"
+              ],
+              "shape": {
+                "gap_count": 0,
+                "interface_residue_count": 0,
+                "overlap_count": 0,
+                "passes_thresholds": true,
+                "reject_reason": null,
+                "shape_score": 0.0
+              }
+            },
+            "interface_patches": [],
+            "surface_fraction": 0.045881126,
+            "surface_residue_count": 44
+          },
+          "stage3_1": {
+            "cavity_count": 0,
+            "core_packing_score": 0.8666667,
+            "largest_cavity_score": 0.0,
+            "mean_core_density": 16.767168,
+            "min_core_density": 8.0,
+            "packing_warning": null
+          },
+          "stage3_2": {
+            "has_symmetry": true,
+            "repeat_count": 1,
+            "repeat_length_estimate": 12,
+            "symmetry_hint": "RepeatLike"
+          },
+          "stage3_3": {
+            "motif_contamination_score": 0.0,
+            "motif_flags": []
+          },
+          "stage4_0": {
+            "per_mode_verdicts": {
+              "binder": "NotRecommended",
+              "enzyme": "NotRecommended",
+              "scaffold": "NotRecommended"
+            }
+          },
+          "stage4_1": {
+            "recommended_action": "Candidate segment not recommended for scaffold",
+            "recommended_candidate": null
+          },
+          "start_res": 0
+        },
+        {
+          "auth_end": "1146",
+          "auth_start": "27",
+          "chain": "B",
+          "end_res": 972,
+          "geometry": {
+            "approx_hbonds": {
+              "acceptor_residues": 520,
+              "backbone_backbone": 621,
+              "donor_residues": 557,
+              "hbonds_per_residue": 0.6382323,
+              "passes_thresholds": true,
+              "reject_reason": null,
+              "total_hbonds": 621
+            },
+            "backbone_geometry": {
+              "angle_outliers": 0,
+              "bond_outliers": 13,
+              "dihedral_outliers": 0,
+              "fraction_outliers": 0.0022325262,
+              "passes_thresholds": true,
+              "reject_reason": null,
+              "skipped_missing_atoms": 0,
+              "total_checked": 5823,
+              "worst_residues": [
+                39,
+                100,
+                122,
+                145,
+                171
+              ]
+            },
+            "binder": null,
+            "binder_risk": null,
+            "cb_clashes": {
+              "cb_clashes": 0,
+              "cb_inter_chain_clashes": 0,
+              "cb_severe_clashes": 0,
+              "passes_thresholds": true,
+              "reject_reason": null,
+              "worst_cb_overlap": 0.0,
+              "worst_pairs": []
+            },
+            "graph_invariants": {
+              "algebraic_connectivity": 0.0,
+              "component_count": 24,
+              "core_subgraph_density": 0.012515937,
+              "cycle_density": 1.7780062,
+              "cycle_rank": 1730,
+              "edge_count": 2679,
+              "max_k_core": 4,
+              "max_k_core_size": 582,
+              "node_count": 973,
+              "redundancy_index": 0.2518671
+            },
+            "knot": {
+              "knot_detected": false,
+              "passes_thresholds": true,
+              "reject_reason": null,
+              "residues_after_simplification": [
+                2
+              ],
+              "worst_chain": null
+            },
+            "net_charge": {
+              "charge_density": 0.0070914696,
+              "histidine_count": 11,
+              "negative_count": 80,
+              "net_charge": -7,
+              "net_charge_ph7": -6.9,
+              "passes_thresholds": true,
+              "positive_count": 72,
+              "reject_reason": null
+            },
+            "packing_density": {
+              "packing_score": 0.9969168,
+              "passes_thresholds": true,
+              "reject_reason": null,
+              "void_fraction": 0.0030832477
+            },
+            "passes_thresholds": false,
+            "plddt_masked_residues": 0,
+            "ramachandran": {
+              "allowed": 45,
+              "cis_non_pro_count": 0,
+              "cis_pro_count": 0,
+              "favored": 899,
+              "favored_fraction": 0.95132273,
+              "omega_evaluated": 945,
+              "omega_trans_outliers": 0,
+              "outlier": 1,
+              "outlier_fraction": 0.0010582011,
+              "passes_thresholds": true,
+              "reject_reason": null,
+              "total_evaluated": 945,
+              "worst_residues": [
+                427
+              ]
+            },
+            "reject_reasons": [
+              "steric_clashes:too_many"
+            ],
+            "sap": {
+              "max_sap": 1.7896097,
+              "mean_sap_top10": 1.4013219,
+              "passes_thresholds": true,
+              "reject_reason": null,
+              "sap_high_count": 15,
+              "sap_high_fraction": 0.015416238,
+              "worst_residues": [
+                595,
+                341,
+                85,
+                728,
+                76
+              ]
+            },
+            "steric_clashes": {
+              "collapsed_window_count": 5,
+              "inter_chain_clashes": 0,
+              "inter_chain_severe_clashes": 0,
+              "passes_thresholds": false,
+              "reject_reason": "steric_clashes:too_many",
+              "severe_clashes": 1,
+              "total_clashes": 51,
+              "worst_overlap": 0.7867129,
+              "worst_pairs": [
+                [
+                  458,
+                  471
+                ],
+                [
+                  563,
+                  903
+                ],
+                [
+                  125,
+                  144
+                ],
+                [
+                  372,
+                  375
+                ],
+                [
+                  527,
+                  551
+                ]
+              ]
+            },
+            "topo_fragility": null,
+            "unsatisfied_polar": {
+              "buried_polar_atoms": 912,
+              "passes_thresholds": true,
+              "rate_per_residue": 0.28057554,
+              "reject_reason": null,
+              "unsatisfied_buried_polar_count": 273,
+              "unsatisfied_co": 159,
+              "unsatisfied_fraction": 0.2993421,
+              "unsatisfied_nh": 114,
+              "worst_residues": [
+                6,
+                7,
+                8,
+                9,
+                11
+              ]
+            }
+          },
+          "kept_residues": 973,
+          "salvage_score": {
+            "contact_score": 1.0,
+            "len_score": 1.0,
+            "loop_score": 0.6076054,
+            "purity_score": 1.0,
+            "score": 0.90190136
+          },
+          "stage2": {
+            "chain_count": 1,
+            "contacts_per_residue": 4.716341,
+            "fragment_count": 1,
+            "largest_fragment_fraction": 1.0,
+            "max_fragments_per_chain": 1,
+            "min_chain_intact_fraction": 1.0,
+            "radius_of_gyration": 43.571804
+          },
+          "stage2_1": {
+            "domain_class": "SingleDomain",
+            "domain_count": 0,
+            "domains": []
+          },
+          "stage2_2": {
+            "disordered_like": 8,
+            "flexible_regions": [
+              {
+                "auth_end": "27",
+                "auth_start": "27",
+                "chain": "B",
+                "class": "LinkerLike",
+                "end_res": 0,
+                "start_res": 0
+              },
+              {
+                "auth_end": "46",
+                "auth_start": "32",
+                "chain": "B",
+                "class": "Hinge",
+                "end_res": 19,
+                "start_res": 5
+              },
+              {
+                "auth_end": "59",
+                "auth_start": "56",
+                "chain": "B",
+                "class": "LinkerLike",
+                "end_res": 32,
+                "start_res": 29
+              },
+              {
+                "auth_end": "89",
+                "auth_start": "66",
+                "chain": "B",
+                "class": "Hinge",
+                "end_res": 48,
+                "start_res": 39
+              },
+              {
+                "auth_end": "125",
+                "auth_start": "95",
+                "chain": "B",
+                "class": "DisorderedLike",
+                "end_res": 84,
+                "start_res": 54
+              },
+              {
+                "auth_end": "168",
+                "auth_start": "130",
+                "chain": "B",
+                "class": "DisorderedLike",
+                "end_res": 114,
+                "start_res": 89
+              },
+              {
+                "auth_end": "188",
+                "auth_start": "173",
+                "chain": "B",
+                "class": "LinkerLike",
+                "end_res": 124,
+                "start_res": 119
+              },
+              {
+                "auth_end": "199",
+                "auth_start": "198",
+                "chain": "B",
+                "class": "LinkerLike",
+                "end_res": 135,
+                "start_res": 134
+              },
+              {
+                "auth_end": "222",
+                "auth_start": "209",
+                "chain": "B",
+                "class": "LinkerLike",
+                "end_res": 151,
+                "start_res": 145
+              },
+              {
+                "auth_end": "226",
+                "auth_start": "226",
+                "chain": "B",
+                "class": "LinkerLike",
+                "end_res": 155,
+                "start_res": 155
+              },
+              {
+                "auth_end": "264",
+                "auth_start": "230",
+                "chain": "B",
+                "class": "Hinge",
+                "end_res": 173,
+                "start_res": 159
+              },
+              {
+                "auth_end": "270",
+                "auth_start": "268",
+                "chain": "B",
+                "class": "LinkerLike",
+                "end_res": 179,
+                "start_res": 177
+              },
+              {
+                "auth_end": "286",
+                "auth_start": "280",
+                "chain": "B",
+                "class": "LinkerLike",
+                "end_res": 195,
+                "start_res": 189
+              },
+              {
+                "auth_end": "296",
+                "auth_start": "291",
+                "chain": "B",
+                "class": "LinkerLike",
+                "end_res": 205,
+                "start_res": 200
+              },
+              {
+                "auth_end": "310",
+                "auth_start": "304",
+                "chain": "B",
+                "class": "Hinge",
+                "end_res": 219,
+                "start_res": 213
+              },
+              {
+                "auth_end": "315",
+                "auth_start": "315",
+                "chain": "B",
+                "class": "LinkerLike",
+                "end_res": 224,
+                "start_res": 224
+              },
+              {
+                "auth_end": "325",
+                "auth_start": "320",
+                "chain": "B",
+                "class": "Hinge",
+                "end_res": 234,
+                "start_res": 229
+              },
+              {
+                "auth_end": "338",
+                "auth_start": "329",
+                "chain": "B",
+                "class": "Hinge",
+                "end_res": 247,
+                "start_res": 238
+              },
+              {
+                "auth_end": "353",
+                "auth_start": "343",
+                "chain": "B",
+                "class": "Hinge",
+                "end_res": 262,
+                "start_res": 252
+              },
+              {
+                "auth_end": "365",
+                "auth_start": "359",
+                "chain": "B",
+                "class": "Hinge",
+                "end_res": 274,
+                "start_res": 268
+              },
+              {
+                "auth_end": "375",
+                "auth_start": "370",
+                "chain": "B",
+                "class": "LinkerLike",
+                "end_res": 284,
+                "start_res": 279
+              },
+              {
+                "auth_end": "383",
+                "auth_start": "380",
+                "chain": "B",
+                "class": "LinkerLike",
+                "end_res": 292,
+                "start_res": 289
+              },
+              {
+                "auth_end": "393",
+                "auth_start": "390",
+                "chain": "B",
+                "class": "LinkerLike",
+                "end_res": 302,
+                "start_res": 299
+              },
+              {
+                "auth_end": "404",
+                "auth_start": "404",
+                "chain": "B",
+                "class": "LinkerLike",
+                "end_res": 313,
+                "start_res": 313
+              },
+              {
+                "auth_end": "416",
+                "auth_start": "410",
+                "chain": "B",
+                "class": "LinkerLike",
+                "end_res": 325,
+                "start_res": 319
+              },
+              {
+                "auth_end": "431",
+                "auth_start": "422",
+                "chain": "B",
+                "class": "LinkerLike",
+                "end_res": 340,
+                "start_res": 331
+              },
+              {
+                "auth_end": "450",
+                "auth_start": "438",
+                "chain": "B",
+                "class": "Hinge",
+                "end_res": 354,
+                "start_res": 347
+              },
+              {
+                "auth_end": "492",
+                "auth_start": "454",
+                "chain": "B",
+                "class": "DisorderedLike",
+                "end_res": 378,
+                "start_res": 358
+              },
+              {
+                "auth_end": "506",
+                "auth_start": "496",
+                "chain": "B",
+                "class": "LinkerLike",
+                "end_res": 390,
+                "start_res": 382
+              },
+              {
+                "auth_end": "537",
+                "auth_start": "517",
+                "chain": "B",
+                "class": "DisorderedLike",
+                "end_res": 421,
+                "start_res": 401
+              },
+              {
+                "auth_end": "546",
+                "auth_start": "544",
+                "chain": "B",
+                "class": "LinkerLike",
+                "end_res": 430,
+                "start_res": 428
+              },
+              {
+                "auth_end": "564",
+                "auth_start": "555",
+                "chain": "B",
+                "class": "Hinge",
+                "end_res": 448,
+                "start_res": 439
+              },
+              {
+                "auth_end": "574",
+                "auth_start": "568",
+                "chain": "B",
+                "class": "LinkerLike",
+                "end_res": 458,
+                "start_res": 452
+              },
+              {
+                "auth_end": "583",
+                "auth_start": "578",
+                "chain": "B",
+                "class": "LinkerLike",
+                "end_res": 467,
+                "start_res": 462
+              },
+              {
+                "auth_end": "591",
+                "auth_start": "589",
+                "chain": "B",
+                "class": "LinkerLike",
+                "end_res": 475,
+                "start_res": 473
+              },
+              {
+                "auth_end": "608",
+                "auth_start": "600",
+                "chain": "B",
+                "class": "Hinge",
+                "end_res": 492,
+                "start_res": 484
+              },
+              {
+                "auth_end": "641",
+                "auth_start": "614",
+                "chain": "B",
+                "class": "LinkerLike",
+                "end_res": 508,
+                "start_res": 498
+              },
+              {
+                "auth_end": "647",
+                "auth_start": "646",
+                "chain": "B",
+                "class": "LinkerLike",
+                "end_res": 514,
+                "start_res": 513
+              },
+              {
+                "auth_end": "692",
+                "auth_start": "652",
+                "chain": "B",
+                "class": "DisorderedLike",
+                "end_res": 545,
+                "start_res": 519
+              },
+              {
+                "auth_end": "710",
+                "auth_start": "698",
+                "chain": "B",
+                "class": "LinkerLike",
+                "end_res": 563,
+                "start_res": 551
+              },
+              {
+                "auth_end": "716",
+                "auth_start": "716",
+                "chain": "B",
+                "class": "LinkerLike",
+                "end_res": 569,
+                "start_res": 569
+              },
+              {
+                "auth_end": "732",
+                "auth_start": "729",
+                "chain": "B",
+                "class": "LinkerLike",
+                "end_res": 585,
+                "start_res": 582
+              },
+              {
+                "auth_end": "737",
+                "auth_start": "737",
+                "chain": "B",
+                "class": "LinkerLike",
+                "end_res": 590,
+                "start_res": 590
+              },
+              {
+                "auth_end": "746",
+                "auth_start": "743",
+                "chain": "B",
+                "class": "LinkerLike",
+                "end_res": 599,
+                "start_res": 596
+              },
+              {
+                "auth_end": "758",
+                "auth_start": "757",
+                "chain": "B",
+                "class": "LinkerLike",
+                "end_res": 611,
+                "start_res": 610
+              },
+              {
+                "auth_end": "816",
+                "auth_start": "783",
+                "chain": "B",
+                "class": "DisorderedLike",
+                "end_res": 666,
+                "start_res": 636
+              },
+              {
+                "auth_end": "857",
+                "auth_start": "825",
+                "chain": "B",
+                "class": "LinkerLike",
+                "end_res": 683,
+                "start_res": 675
+              },
+              {
+                "auth_end": "866",
+                "auth_start": "862",
+                "chain": "B",
+                "class": "LinkerLike",
+                "end_res": 692,
+                "start_res": 688
+              },
+              {
+                "auth_end": "884",
+                "auth_start": "884",
+                "chain": "B",
+                "class": "LinkerLike",
+                "end_res": 710,
+                "start_res": 710
+              },
+              {
+                "auth_end": "897",
+                "auth_start": "890",
+                "chain": "B",
+                "class": "Hinge",
+                "end_res": 723,
+                "start_res": 716
+              },
+              {
+                "auth_end": "912",
+                "auth_start": "910",
+                "chain": "B",
+                "class": "LinkerLike",
+                "end_res": 738,
+                "start_res": 736
+              },
+              {
+                "auth_end": "919",
+                "auth_start": "919",
+                "chain": "B",
+                "class": "LinkerLike",
+                "end_res": 745,
+                "start_res": 745
+              },
+              {
+                "auth_end": "945",
+                "auth_start": "941",
+                "chain": "B",
+                "class": "LinkerLike",
+                "end_res": 771,
+                "start_res": 767
+              },
+              {
+                "auth_end": "976",
+                "auth_start": "968",
+                "chain": "B",
+                "class": "LinkerLike",
+                "end_res": 802,
+                "start_res": 794
+              },
+              {
+                "auth_end": "985",
+                "auth_start": "984",
+                "chain": "B",
+                "class": "LinkerLike",
+                "end_res": 811,
+                "start_res": 810
+              },
+              {
+                "auth_end": "1049",
+                "auth_start": "1034",
+                "chain": "B",
+                "class": "DisorderedLike",
+                "end_res": 875,
+                "start_res": 860
+              },
+              {
+                "auth_end": "1058",
+                "auth_start": "1055",
+                "chain": "B",
+                "class": "LinkerLike",
+                "end_res": 884,
+                "start_res": 881
+              },
+              {
+                "auth_end": "1071",
+                "auth_start": "1071",
+                "chain": "B",
+                "class": "LinkerLike",
+                "end_res": 897,
+                "start_res": 897
+              },
+              {
+                "auth_end": "1080",
+                "auth_start": "1079",
+                "chain": "B",
+                "class": "LinkerLike",
+                "end_res": 906,
+                "start_res": 905
+              },
+              {
+                "auth_end": "1085",
+                "auth_start": "1084",
+                "chain": "B",
+                "class": "LinkerLike",
+                "end_res": 911,
+                "start_res": 910
+              },
+              {
+                "auth_end": "1093",
+                "auth_start": "1089",
+                "chain": "B",
+                "class": "LinkerLike",
+                "end_res": 919,
+                "start_res": 915
+              },
+              {
+                "auth_end": "1101",
+                "auth_start": "1098",
+                "chain": "B",
+                "class": "LinkerLike",
+                "end_res": 927,
+                "start_res": 924
+              },
+              {
+                "auth_end": "1140",
+                "auth_start": "1107",
+                "chain": "B",
+                "class": "DisorderedLike",
+                "end_res": 966,
+                "start_res": 933
+              },
+              {
+                "auth_end": "1146",
+                "auth_start": "1145",
+                "chain": "B",
+                "class": "LinkerLike",
+                "end_res": 972,
+                "start_res": 971
+              }
+            ],
+            "hinge": 12,
+            "linker_like": 44
+          },
+          "stage2_3": {
+            "compactness_score": 0.4,
+            "contact_density_score": 0.7860568,
+            "secondary_structure_balance_score": 0.45298585,
+            "stability_score": 0.4870226
+          },
+          "stage2_4": {
+            "designability_class": "C_MajorRedesign"
+          },
+          "stage2_5": {
+            "helix_loop_helix": 4,
+            "helix_residues": 220,
+            "helix_segments": 19,
+            "long_loop_residues": 436,
+            "loop_fraction": 0.44809866,
+            "loop_residues": 436,
+            "loop_segments": 64,
+            "max_helix_len": 48,
+            "max_loop_len": 34,
+            "max_strand_len": 12,
+            "short_loop_residues": 78,
+            "ss_method": "dssp",
+            "strand_residues": 239,
+            "strand_segments": 44
+          },
+          "stage3_0": {
+            "has_candidate_interface": false,
+            "interface_filters": {
+              "area": {
+                "interface_area": 0.0,
+                "passes_thresholds": false,
+                "reject_reason": "interface_area:too_small"
+              },
+              "buried_polar": {
+                "fraction_per_interface_residue": 0.0,
+                "interface_residue_count": 0,
+                "passes_thresholds": true,
+                "reject_reason": null,
+                "unsatisfied_buried_polar_count": 0
+              },
+              "contact_density": {
+                "contact_density": 0.0,
+                "passes_thresholds": false,
+                "reject_reason": "interface_contact_density:too_low",
+                "total_contacts": 0
+              },
+              "energy": {
+                "interface_energy_score": 0.0,
+                "passes_thresholds": true,
+                "reject_reason": null
+              },
+              "passes_thresholds": false,
+              "reject_reasons": [
+                "interface_area:too_small",
+                "interface_contact_density:too_low"
+              ],
+              "shape": {
+                "gap_count": 0,
+                "interface_residue_count": 0,
+                "overlap_count": 0,
+                "passes_thresholds": true,
+                "reject_reason": null,
+                "shape_score": 0.0
+              }
+            },
+            "interface_patches": [],
+            "surface_fraction": 0.031860225,
+            "surface_residue_count": 31
+          },
+          "stage3_1": {
+            "cavity_count": 0,
+            "core_packing_score": 0.8666667,
+            "largest_cavity_score": 0.0,
+            "mean_core_density": 16.81164,
+            "min_core_density": 8.0,
+            "packing_warning": null
+          },
+          "stage3_2": {
+            "has_symmetry": true,
+            "repeat_count": 1,
+            "repeat_length_estimate": 12,
+            "symmetry_hint": "RepeatLike"
+          },
+          "stage3_3": {
+            "motif_contamination_score": 0.0,
+            "motif_flags": []
+          },
+          "stage4_0": {
+            "per_mode_verdicts": {
+              "binder": "NotRecommended",
+              "enzyme": "NotRecommended",
+              "scaffold": "NotRecommended"
+            }
+          },
+          "stage4_1": {
+            "recommended_action": "Candidate segment not recommended for scaffold",
+            "recommended_candidate": null
+          },
+          "start_res": 0
+        }
+      ],
+      "salvage_ready_count": 3,
+      "salvage_verdict": "HAS_CANDIDATES",
+      "stage1": {
+        "backend": "scalar",
+        "broken_bonds": 0,
+        "long_steps_total": 39,
+        "max_dev": 0.14751911,
+        "mean_dist": 3.8034542,
+        "unmodelled_gaps": 39,
+        "warning": null
+      },
+      "stage1_geom": {
+        "geometry": {
+          "approx_hbonds": {
+            "acceptor_residues": 1583,
+            "backbone_backbone": 1872,
+            "donor_residues": 1689,
+            "hbonds_per_residue": 0.6444062,
+            "passes_thresholds": true,
+            "reject_reason": null,
+            "total_hbonds": 1872
+          },
+          "backbone_geometry": {
+            "angle_outliers": 0,
+            "bond_outliers": 39,
+            "dihedral_outliers": 0,
+            "fraction_outliers": 0.0022433132,
+            "passes_thresholds": true,
+            "reject_reason": null,
+            "skipped_missing_atoms": 0,
+            "total_checked": 17385,
+            "worst_residues": [
+              39,
+              56,
+              100,
+              121,
+              181
+            ]
+          },
+          "binder": null,
+          "binder_risk": null,
+          "cb_clashes": {
+            "cb_clashes": 0,
+            "cb_inter_chain_clashes": 0,
+            "cb_severe_clashes": 0,
+            "passes_thresholds": true,
+            "reject_reason": null,
+            "worst_cb_overlap": 0.0,
+            "worst_pairs": []
+          },
+          "graph_invariants": {
+            "algebraic_connectivity": 0.0,
+            "component_count": 88,
+            "core_subgraph_density": 0.0041637826,
+            "cycle_density": 1.7652323,
+            "cycle_rank": 5128,
+            "edge_count": 7945,
+            "max_k_core": 4,
+            "max_k_core_size": 1725,
+            "node_count": 2905,
+            "redundancy_index": 0.2510155
+          },
+          "knot": {
+            "knot_detected": false,
+            "passes_thresholds": true,
+            "reject_reason": null,
+            "residues_after_simplification": [
+              2,
+              2,
+              2
+            ],
+            "worst_chain": null
+          },
+          "net_charge": {
+            "charge_density": 0.0067125647,
+            "histidine_count": 35,
+            "negative_count": 238,
+            "net_charge": -20,
+            "net_charge_ph7": -19.5,
+            "passes_thresholds": true,
+            "positive_count": 215,
+            "reject_reason": null
+          },
+          "packing_density": {
+            "packing_score": 0.99655765,
+            "passes_thresholds": true,
+            "reject_reason": null,
+            "void_fraction": 0.0034423408
+          },
+          "passes_thresholds": false,
+          "plddt_masked_residues": 0,
+          "ramachandran": {
+            "allowed": 146,
+            "cis_non_pro_count": 0,
+            "cis_pro_count": 0,
+            "favored": 2670,
+            "favored_fraction": 0.9464729,
+            "omega_evaluated": 2821,
+            "omega_trans_outliers": 0,
+            "outlier": 5,
+            "outlier_fraction": 0.0017724212,
+            "passes_thresholds": true,
+            "reject_reason": null,
+            "total_evaluated": 2821,
+            "worst_residues": [
+              1386,
+              583,
+              700,
+              2436,
+              2745
+            ]
+          },
+          "reject_reasons": [
+            "steric_clashes:too_many"
+          ],
+          "sap": {
+            "max_sap": 1.763933,
+            "mean_sap_top10": 1.4067957,
+            "passes_thresholds": true,
+            "reject_reason": null,
+            "sap_high_count": 45,
+            "sap_high_fraction": 0.015490534,
+            "worst_residues": [
+              1554,
+              77,
+              347,
+              349,
+              2527
+            ]
+          },
+          "steric_clashes": {
+            "collapsed_window_count": 9,
+            "inter_chain_clashes": 3,
+            "inter_chain_severe_clashes": 0,
+            "passes_thresholds": false,
+            "reject_reason": "steric_clashes:too_many",
+            "severe_clashes": 4,
+            "total_clashes": 126,
+            "worst_overlap": 0.82774425,
+            "worst_pairs": [
+              [
+                2182,
+                2210
+              ],
+              [
+                1417,
+                1430
+              ],
+              [
+                446,
+                459
+              ],
+              [
+                2393,
+                2406
+              ],
+              [
+                273,
+                310
+              ]
+            ]
+          },
+          "topo_fragility": null,
+          "unsatisfied_polar": {
+            "buried_polar_atoms": 2747,
+            "passes_thresholds": true,
+            "rate_per_residue": 0.27710843,
+            "reject_reason": null,
+            "unsatisfied_buried_polar_count": 805,
+            "unsatisfied_co": 468,
+            "unsatisfied_fraction": 0.29304695,
+            "unsatisfied_nh": 337,
+            "worst_residues": [
+              3,
+              6,
+              7,
+              8,
+              9
+            ]
+          }
+        }
+      },
+      "stage2": {
+        "chain_count": 3,
+        "contacts_per_residue": 4.699484,
+        "fragment_count": 3,
+        "largest_fragment_fraction": 0.33493975,
+        "max_fragments_per_chain": 1,
+        "min_chain_intact_fraction": 1.0,
+        "radius_of_gyration": 48.027138
+      },
+      "stage2_1": {
+        "domain_class": "SingleDomain",
+        "domain_count": 0,
+        "domains": []
+      },
+      "stage2_2": {
+        "disordered_like": 29,
+        "flexible_regions": [
+          {
+            "auth_end": "27",
+            "auth_start": "27",
+            "chain": "A",
+            "class": "LinkerLike",
+            "end_res": 0,
+            "start_res": 0
+          },
+          {
+            "auth_end": "47",
+            "auth_start": "32",
+            "chain": "A",
+            "class": "DisorderedLike",
+            "end_res": 20,
+            "start_res": 5
+          },
+          {
+            "auth_end": "59",
+            "auth_start": "52",
+            "chain": "A",
+            "class": "LinkerLike",
+            "end_res": 32,
+            "start_res": 25
+          },
+          {
+            "auth_end": "89",
+            "auth_start": "66",
+            "chain": "A",
+            "class": "Hinge",
+            "end_res": 50,
+            "start_res": 39
+          },
+          {
+            "auth_end": "102",
+            "auth_start": "95",
+            "chain": "A",
+            "class": "Hinge",
+            "end_res": 60,
+            "start_res": 56
+          },
+          {
+            "auth_end": "115",
+            "auth_start": "108",
+            "chain": "A",
+            "class": "LinkerLike",
+            "end_res": 73,
+            "start_res": 66
+          },
+          {
+            "auth_end": "125",
+            "auth_start": "122",
+            "chain": "A",
+            "class": "LinkerLike",
+            "end_res": 83,
+            "start_res": 80
+          },
+          {
+            "auth_end": "168",
+            "auth_start": "130",
+            "chain": "A",
+            "class": "DisorderedLike",
+            "end_res": 113,
+            "start_res": 88
+          },
+          {
+            "auth_end": "187",
+            "auth_start": "173",
+            "chain": "A",
+            "class": "LinkerLike",
+            "end_res": 122,
+            "start_res": 118
+          },
+          {
+            "auth_end": "199",
+            "auth_start": "198",
+            "chain": "A",
+            "class": "LinkerLike",
+            "end_res": 134,
+            "start_res": 133
+          },
+          {
+            "auth_end": "222",
+            "auth_start": "210",
+            "chain": "A",
+            "class": "Hinge",
+            "end_res": 157,
+            "start_res": 145
+          },
+          {
+            "auth_end": "237",
+            "auth_start": "226",
+            "chain": "A",
+            "class": "Hinge",
+            "end_res": 172,
+            "start_res": 161
+          },
+          {
+            "auth_end": "264",
+            "auth_start": "241",
+            "chain": "A",
+            "class": "Hinge",
+            "end_res": 185,
+            "start_res": 176
+          },
+          {
+            "auth_end": "274",
+            "auth_start": "270",
+            "chain": "A",
+            "class": "LinkerLike",
+            "end_res": 195,
+            "start_res": 191
+          },
+          {
+            "auth_end": "286",
+            "auth_start": "280",
+            "chain": "A",
+            "class": "Hinge",
+            "end_res": 207,
+            "start_res": 201
+          },
+          {
+            "auth_end": "296",
+            "auth_start": "291",
+            "chain": "A",
+            "class": "Hinge",
+            "end_res": 217,
+            "start_res": 212
+          },
+          {
+            "auth_end": "310",
+            "auth_start": "304",
+            "chain": "A",
+            "class": "LinkerLike",
+            "end_res": 231,
+            "start_res": 225
+          },
+          {
+            "auth_end": "315",
+            "auth_start": "315",
+            "chain": "A",
+            "class": "LinkerLike",
+            "end_res": 236,
+            "start_res": 236
+          },
+          {
+            "auth_end": "337",
+            "auth_start": "320",
+            "chain": "A",
+            "class": "Hinge",
+            "end_res": 252,
+            "start_res": 241
+          },
+          {
+            "auth_end": "353",
+            "auth_start": "343",
+            "chain": "A",
+            "class": "LinkerLike",
+            "end_res": 268,
+            "start_res": 258
+          },
+          {
+            "auth_end": "375",
+            "auth_start": "359",
+            "chain": "A",
+            "class": "DisorderedLike",
+            "end_res": 290,
+            "start_res": 274
+          },
+          {
+            "auth_end": "383",
+            "auth_start": "380",
+            "chain": "A",
+            "class": "LinkerLike",
+            "end_res": 298,
+            "start_res": 295
+          },
+          {
+            "auth_end": "393",
+            "auth_start": "390",
+            "chain": "A",
+            "class": "LinkerLike",
+            "end_res": 308,
+            "start_res": 305
+          },
+          {
+            "auth_end": "404",
+            "auth_start": "403",
+            "chain": "A",
+            "class": "LinkerLike",
+            "end_res": 319,
+            "start_res": 318
+          },
+          {
+            "auth_end": "416",
+            "auth_start": "410",
+            "chain": "A",
+            "class": "LinkerLike",
+            "end_res": 331,
+            "start_res": 325
+          },
+          {
+            "auth_end": "431",
+            "auth_start": "422",
+            "chain": "A",
+            "class": "LinkerLike",
+            "end_res": 346,
+            "start_res": 337
+          },
+          {
+            "auth_end": "507",
+            "auth_start": "438",
+            "chain": "A",
+            "class": "DisorderedLike",
+            "end_res": 379,
+            "start_res": 353
+          },
+          {
+            "auth_end": "537",
+            "auth_start": "517",
+            "chain": "A",
+            "class": "DisorderedLike",
+            "end_res": 409,
+            "start_res": 389
+          },
+          {
+            "auth_end": "548",
+            "auth_start": "541",
+            "chain": "A",
+            "class": "LinkerLike",
+            "end_res": 420,
+            "start_res": 413
+          },
+          {
+            "auth_end": "574",
+            "auth_start": "555",
+            "chain": "A",
+            "class": "DisorderedLike",
+            "end_res": 446,
+            "start_res": 427
+          },
+          {
+            "auth_end": "583",
+            "auth_start": "578",
+            "chain": "A",
+            "class": "LinkerLike",
+            "end_res": 455,
+            "start_res": 450
+          },
+          {
+            "auth_end": "591",
+            "auth_start": "589",
+            "chain": "A",
+            "class": "LinkerLike",
+            "end_res": 463,
+            "start_res": 461
+          },
+          {
+            "auth_end": "608",
+            "auth_start": "600",
+            "chain": "A",
+            "class": "LinkerLike",
+            "end_res": 480,
+            "start_res": 472
+          },
+          {
+            "auth_end": "691",
+            "auth_start": "613",
+            "chain": "A",
+            "class": "DisorderedLike",
+            "end_res": 530,
+            "start_res": 485
+          },
+          {
+            "auth_end": "710",
+            "auth_start": "698",
+            "chain": "A",
+            "class": "LinkerLike",
+            "end_res": 549,
+            "start_res": 537
+          },
+          {
+            "auth_end": "716",
+            "auth_start": "716",
+            "chain": "A",
+            "class": "LinkerLike",
+            "end_res": 555,
+            "start_res": 555
+          },
+          {
+            "auth_end": "732",
+            "auth_start": "729",
+            "chain": "A",
+            "class": "LinkerLike",
+            "end_res": 571,
+            "start_res": 568
+          },
+          {
+            "auth_end": "737",
+            "auth_start": "737",
+            "chain": "A",
+            "class": "LinkerLike",
+            "end_res": 576,
+            "start_res": 576
+          },
+          {
+            "auth_end": "746",
+            "auth_start": "743",
+            "chain": "A",
+            "class": "LinkerLike",
+            "end_res": 585,
+            "start_res": 582
+          },
+          {
+            "auth_end": "758",
+            "auth_start": "757",
+            "chain": "A",
+            "class": "LinkerLike",
+            "end_res": 597,
+            "start_res": 596
+          },
+          {
+            "auth_end": "787",
+            "auth_start": "783",
+            "chain": "A",
+            "class": "LinkerLike",
+            "end_res": 626,
+            "start_res": 622
+          },
+          {
+            "auth_end": "816",
+            "auth_start": "791",
+            "chain": "A",
+            "class": "DisorderedLike",
+            "end_res": 652,
+            "start_res": 630
+          },
+          {
+            "auth_end": "857",
+            "auth_start": "826",
+            "chain": "A",
+            "class": "LinkerLike",
+            "end_res": 669,
+            "start_res": 662
+          },
+          {
+            "auth_end": "866",
+            "auth_start": "862",
+            "chain": "A",
+            "class": "LinkerLike",
+            "end_res": 678,
+            "start_res": 674
+          },
+          {
+            "auth_end": "884",
+            "auth_start": "884",
+            "chain": "A",
+            "class": "LinkerLike",
+            "end_res": 696,
+            "start_res": 696
+          },
+          {
+            "auth_end": "897",
+            "auth_start": "890",
+            "chain": "A",
+            "class": "LinkerLike",
+            "end_res": 709,
+            "start_res": 702
+          },
+          {
+            "auth_end": "912",
+            "auth_start": "910",
+            "chain": "A",
+            "class": "LinkerLike",
+            "end_res": 724,
+            "start_res": 722
+          },
+          {
+            "auth_end": "919",
+            "auth_start": "919",
+            "chain": "A",
+            "class": "LinkerLike",
+            "end_res": 731,
+            "start_res": 731
+          },
+          {
+            "auth_end": "945",
+            "auth_start": "941",
+            "chain": "A",
+            "class": "LinkerLike",
+            "end_res": 757,
+            "start_res": 753
+          },
+          {
+            "auth_end": "976",
+            "auth_start": "968",
+            "chain": "A",
+            "class": "LinkerLike",
+            "end_res": 788,
+            "start_res": 780
+          },
+          {
+            "auth_end": "985",
+            "auth_start": "984",
+            "chain": "A",
+            "class": "LinkerLike",
+            "end_res": 797,
+            "start_res": 796
+          },
+          {
+            "auth_end": "1049",
+            "auth_start": "1033",
+            "chain": "A",
+            "class": "DisorderedLike",
+            "end_res": 861,
+            "start_res": 845
+          },
+          {
+            "auth_end": "1058",
+            "auth_start": "1055",
+            "chain": "A",
+            "class": "LinkerLike",
+            "end_res": 870,
+            "start_res": 867
+          },
+          {
+            "auth_end": "1071",
+            "auth_start": "1071",
+            "chain": "A",
+            "class": "LinkerLike",
+            "end_res": 883,
+            "start_res": 883
+          },
+          {
+            "auth_end": "1080",
+            "auth_start": "1079",
+            "chain": "A",
+            "class": "LinkerLike",
+            "end_res": 892,
+            "start_res": 891
+          },
+          {
+            "auth_end": "1085",
+            "auth_start": "1084",
+            "chain": "A",
+            "class": "LinkerLike",
+            "end_res": 897,
+            "start_res": 896
+          },
+          {
+            "auth_end": "1093",
+            "auth_start": "1091",
+            "chain": "A",
+            "class": "LinkerLike",
+            "end_res": 905,
+            "start_res": 903
+          },
+          {
+            "auth_end": "1100",
+            "auth_start": "1099",
+            "chain": "A",
+            "class": "LinkerLike",
+            "end_res": 912,
+            "start_res": 911
+          },
+          {
+            "auth_end": "1119",
+            "auth_start": "1106",
+            "chain": "A",
+            "class": "Hinge",
+            "end_res": 931,
+            "start_res": 918
+          },
+          {
+            "auth_end": "1140",
+            "auth_start": "1123",
+            "chain": "A",
+            "class": "DisorderedLike",
+            "end_res": 952,
+            "start_res": 935
+          },
+          {
+            "auth_end": "1146",
+            "auth_start": "1145",
+            "chain": "A",
+            "class": "LinkerLike",
+            "end_res": 958,
+            "start_res": 957
+          },
+          {
+            "auth_end": "27",
+            "auth_start": "27",
+            "chain": "B",
+            "class": "LinkerLike",
+            "end_res": 959,
+            "start_res": 959
+          },
+          {
+            "auth_end": "46",
+            "auth_start": "32",
+            "chain": "B",
+            "class": "Hinge",
+            "end_res": 978,
+            "start_res": 964
+          },
+          {
+            "auth_end": "59",
+            "auth_start": "56",
+            "chain": "B",
+            "class": "LinkerLike",
+            "end_res": 991,
+            "start_res": 988
+          },
+          {
+            "auth_end": "89",
+            "auth_start": "66",
+            "chain": "B",
+            "class": "Hinge",
+            "end_res": 1007,
+            "start_res": 998
+          },
+          {
+            "auth_end": "125",
+            "auth_start": "95",
+            "chain": "B",
+            "class": "DisorderedLike",
+            "end_res": 1043,
+            "start_res": 1013
+          },
+          {
+            "auth_end": "168",
+            "auth_start": "130",
+            "chain": "B",
+            "class": "DisorderedLike",
+            "end_res": 1073,
+            "start_res": 1048
+          },
+          {
+            "auth_end": "188",
+            "auth_start": "173",
+            "chain": "B",
+            "class": "LinkerLike",
+            "end_res": 1083,
+            "start_res": 1078
+          },
+          {
+            "auth_end": "199",
+            "auth_start": "198",
+            "chain": "B",
+            "class": "LinkerLike",
+            "end_res": 1094,
+            "start_res": 1093
+          },
+          {
+            "auth_end": "222",
+            "auth_start": "209",
+            "chain": "B",
+            "class": "LinkerLike",
+            "end_res": 1110,
+            "start_res": 1104
+          },
+          {
+            "auth_end": "226",
+            "auth_start": "226",
+            "chain": "B",
+            "class": "LinkerLike",
+            "end_res": 1114,
+            "start_res": 1114
+          },
+          {
+            "auth_end": "264",
+            "auth_start": "230",
+            "chain": "B",
+            "class": "Hinge",
+            "end_res": 1132,
+            "start_res": 1118
+          },
+          {
+            "auth_end": "270",
+            "auth_start": "268",
+            "chain": "B",
+            "class": "LinkerLike",
+            "end_res": 1138,
+            "start_res": 1136
+          },
+          {
+            "auth_end": "286",
+            "auth_start": "280",
+            "chain": "B",
+            "class": "LinkerLike",
+            "end_res": 1154,
+            "start_res": 1148
+          },
+          {
+            "auth_end": "296",
+            "auth_start": "291",
+            "chain": "B",
+            "class": "LinkerLike",
+            "end_res": 1164,
+            "start_res": 1159
+          },
+          {
+            "auth_end": "310",
+            "auth_start": "304",
+            "chain": "B",
+            "class": "Hinge",
+            "end_res": 1178,
+            "start_res": 1172
+          },
+          {
+            "auth_end": "315",
+            "auth_start": "315",
+            "chain": "B",
+            "class": "LinkerLike",
+            "end_res": 1183,
+            "start_res": 1183
+          },
+          {
+            "auth_end": "325",
+            "auth_start": "320",
+            "chain": "B",
+            "class": "Hinge",
+            "end_res": 1193,
+            "start_res": 1188
+          },
+          {
+            "auth_end": "338",
+            "auth_start": "329",
+            "chain": "B",
+            "class": "Hinge",
+            "end_res": 1206,
+            "start_res": 1197
+          },
+          {
+            "auth_end": "353",
+            "auth_start": "343",
+            "chain": "B",
+            "class": "Hinge",
+            "end_res": 1221,
+            "start_res": 1211
+          },
+          {
+            "auth_end": "365",
+            "auth_start": "359",
+            "chain": "B",
+            "class": "Hinge",
+            "end_res": 1233,
+            "start_res": 1227
+          },
+          {
+            "auth_end": "375",
+            "auth_start": "370",
+            "chain": "B",
+            "class": "LinkerLike",
+            "end_res": 1243,
+            "start_res": 1238
+          },
+          {
+            "auth_end": "383",
+            "auth_start": "380",
+            "chain": "B",
+            "class": "LinkerLike",
+            "end_res": 1251,
+            "start_res": 1248
+          },
+          {
+            "auth_end": "393",
+            "auth_start": "390",
+            "chain": "B",
+            "class": "LinkerLike",
+            "end_res": 1261,
+            "start_res": 1258
+          },
+          {
+            "auth_end": "404",
+            "auth_start": "404",
+            "chain": "B",
+            "class": "LinkerLike",
+            "end_res": 1272,
+            "start_res": 1272
+          },
+          {
+            "auth_end": "416",
+            "auth_start": "410",
+            "chain": "B",
+            "class": "LinkerLike",
+            "end_res": 1284,
+            "start_res": 1278
+          },
+          {
+            "auth_end": "431",
+            "auth_start": "422",
+            "chain": "B",
+            "class": "LinkerLike",
+            "end_res": 1299,
+            "start_res": 1290
+          },
+          {
+            "auth_end": "450",
+            "auth_start": "438",
+            "chain": "B",
+            "class": "Hinge",
+            "end_res": 1313,
+            "start_res": 1306
+          },
+          {
+            "auth_end": "492",
+            "auth_start": "454",
+            "chain": "B",
+            "class": "DisorderedLike",
+            "end_res": 1337,
+            "start_res": 1317
+          },
+          {
+            "auth_end": "506",
+            "auth_start": "496",
+            "chain": "B",
+            "class": "LinkerLike",
+            "end_res": 1349,
+            "start_res": 1341
+          },
+          {
+            "auth_end": "537",
+            "auth_start": "517",
+            "chain": "B",
+            "class": "DisorderedLike",
+            "end_res": 1380,
+            "start_res": 1360
+          },
+          {
+            "auth_end": "546",
+            "auth_start": "544",
+            "chain": "B",
+            "class": "LinkerLike",
+            "end_res": 1389,
+            "start_res": 1387
+          },
+          {
+            "auth_end": "564",
+            "auth_start": "555",
+            "chain": "B",
+            "class": "Hinge",
+            "end_res": 1407,
+            "start_res": 1398
+          },
+          {
+            "auth_end": "574",
+            "auth_start": "568",
+            "chain": "B",
+            "class": "LinkerLike",
+            "end_res": 1417,
+            "start_res": 1411
+          },
+          {
+            "auth_end": "583",
+            "auth_start": "578",
+            "chain": "B",
+            "class": "LinkerLike",
+            "end_res": 1426,
+            "start_res": 1421
+          },
+          {
+            "auth_end": "591",
+            "auth_start": "589",
+            "chain": "B",
+            "class": "LinkerLike",
+            "end_res": 1434,
+            "start_res": 1432
+          },
+          {
+            "auth_end": "608",
+            "auth_start": "600",
+            "chain": "B",
+            "class": "Hinge",
+            "end_res": 1451,
+            "start_res": 1443
+          },
+          {
+            "auth_end": "641",
+            "auth_start": "614",
+            "chain": "B",
+            "class": "LinkerLike",
+            "end_res": 1467,
+            "start_res": 1457
+          },
+          {
+            "auth_end": "647",
+            "auth_start": "646",
+            "chain": "B",
+            "class": "LinkerLike",
+            "end_res": 1473,
+            "start_res": 1472
+          },
+          {
+            "auth_end": "692",
+            "auth_start": "652",
+            "chain": "B",
+            "class": "DisorderedLike",
+            "end_res": 1504,
+            "start_res": 1478
+          },
+          {
+            "auth_end": "710",
+            "auth_start": "698",
+            "chain": "B",
+            "class": "LinkerLike",
+            "end_res": 1522,
+            "start_res": 1510
+          },
+          {
+            "auth_end": "716",
+            "auth_start": "716",
+            "chain": "B",
+            "class": "LinkerLike",
+            "end_res": 1528,
+            "start_res": 1528
+          },
+          {
+            "auth_end": "732",
+            "auth_start": "729",
+            "chain": "B",
+            "class": "LinkerLike",
+            "end_res": 1544,
+            "start_res": 1541
+          },
+          {
+            "auth_end": "737",
+            "auth_start": "737",
+            "chain": "B",
+            "class": "LinkerLike",
+            "end_res": 1549,
+            "start_res": 1549
+          },
+          {
+            "auth_end": "746",
+            "auth_start": "743",
+            "chain": "B",
+            "class": "LinkerLike",
+            "end_res": 1558,
+            "start_res": 1555
+          },
+          {
+            "auth_end": "758",
+            "auth_start": "757",
+            "chain": "B",
+            "class": "LinkerLike",
+            "end_res": 1570,
+            "start_res": 1569
+          },
+          {
+            "auth_end": "816",
+            "auth_start": "783",
+            "chain": "B",
+            "class": "DisorderedLike",
+            "end_res": 1625,
+            "start_res": 1595
+          },
+          {
+            "auth_end": "857",
+            "auth_start": "825",
+            "chain": "B",
+            "class": "LinkerLike",
+            "end_res": 1642,
+            "start_res": 1634
+          },
+          {
+            "auth_end": "866",
+            "auth_start": "862",
+            "chain": "B",
+            "class": "LinkerLike",
+            "end_res": 1651,
+            "start_res": 1647
+          },
+          {
+            "auth_end": "884",
+            "auth_start": "884",
+            "chain": "B",
+            "class": "LinkerLike",
+            "end_res": 1669,
+            "start_res": 1669
+          },
+          {
+            "auth_end": "897",
+            "auth_start": "890",
+            "chain": "B",
+            "class": "Hinge",
+            "end_res": 1682,
+            "start_res": 1675
+          },
+          {
+            "auth_end": "912",
+            "auth_start": "910",
+            "chain": "B",
+            "class": "LinkerLike",
+            "end_res": 1697,
+            "start_res": 1695
+          },
+          {
+            "auth_end": "919",
+            "auth_start": "919",
+            "chain": "B",
+            "class": "LinkerLike",
+            "end_res": 1704,
+            "start_res": 1704
+          },
+          {
+            "auth_end": "945",
+            "auth_start": "941",
+            "chain": "B",
+            "class": "LinkerLike",
+            "end_res": 1730,
+            "start_res": 1726
+          },
+          {
+            "auth_end": "976",
+            "auth_start": "968",
+            "chain": "B",
+            "class": "LinkerLike",
+            "end_res": 1761,
+            "start_res": 1753
+          },
+          {
+            "auth_end": "985",
+            "auth_start": "984",
+            "chain": "B",
+            "class": "LinkerLike",
+            "end_res": 1770,
+            "start_res": 1769
+          },
+          {
+            "auth_end": "1049",
+            "auth_start": "1034",
+            "chain": "B",
+            "class": "DisorderedLike",
+            "end_res": 1834,
+            "start_res": 1819
+          },
+          {
+            "auth_end": "1058",
+            "auth_start": "1055",
+            "chain": "B",
+            "class": "LinkerLike",
+            "end_res": 1843,
+            "start_res": 1840
+          },
+          {
+            "auth_end": "1071",
+            "auth_start": "1071",
+            "chain": "B",
+            "class": "LinkerLike",
+            "end_res": 1856,
+            "start_res": 1856
+          },
+          {
+            "auth_end": "1080",
+            "auth_start": "1079",
+            "chain": "B",
+            "class": "LinkerLike",
+            "end_res": 1865,
+            "start_res": 1864
+          },
+          {
+            "auth_end": "1085",
+            "auth_start": "1084",
+            "chain": "B",
+            "class": "LinkerLike",
+            "end_res": 1870,
+            "start_res": 1869
+          },
+          {
+            "auth_end": "1093",
+            "auth_start": "1089",
+            "chain": "B",
+            "class": "LinkerLike",
+            "end_res": 1878,
+            "start_res": 1874
+          },
+          {
+            "auth_end": "1101",
+            "auth_start": "1098",
+            "chain": "B",
+            "class": "LinkerLike",
+            "end_res": 1886,
+            "start_res": 1883
+          },
+          {
+            "auth_end": "1140",
+            "auth_start": "1107",
+            "chain": "B",
+            "class": "DisorderedLike",
+            "end_res": 1925,
+            "start_res": 1892
+          },
+          {
+            "auth_end": "1146",
+            "auth_start": "1145",
+            "chain": "B",
+            "class": "LinkerLike",
+            "end_res": 1931,
+            "start_res": 1930
+          },
+          {
+            "auth_end": "28",
+            "auth_start": "27",
+            "chain": "C",
+            "class": "LinkerLike",
+            "end_res": 1933,
+            "start_res": 1932
+          },
+          {
+            "auth_end": "47",
+            "auth_start": "32",
+            "chain": "C",
+            "class": "DisorderedLike",
+            "end_res": 1952,
+            "start_res": 1937
+          },
+          {
+            "auth_end": "59",
+            "auth_start": "56",
+            "chain": "C",
+            "class": "LinkerLike",
+            "end_res": 1964,
+            "start_res": 1961
+          },
+          {
+            "auth_end": "89",
+            "auth_start": "63",
+            "chain": "C",
+            "class": "Hinge",
+            "end_res": 1981,
+            "start_res": 1968
+          },
+          {
+            "auth_end": "103",
+            "auth_start": "95",
+            "chain": "C",
+            "class": "Hinge",
+            "end_res": 1992,
+            "start_res": 1987
+          },
+          {
+            "auth_end": "115",
+            "auth_start": "108",
+            "chain": "C",
+            "class": "LinkerLike",
+            "end_res": 2004,
+            "start_res": 1997
+          },
+          {
+            "auth_end": "125",
+            "auth_start": "122",
+            "chain": "C",
+            "class": "LinkerLike",
+            "end_res": 2014,
+            "start_res": 2011
+          },
+          {
+            "auth_end": "168",
+            "auth_start": "130",
+            "chain": "C",
+            "class": "DisorderedLike",
+            "end_res": 2041,
+            "start_res": 2019
+          },
+          {
+            "auth_end": "187",
+            "auth_start": "173",
+            "chain": "C",
+            "class": "LinkerLike",
+            "end_res": 2050,
+            "start_res": 2046
+          },
+          {
+            "auth_end": "199",
+            "auth_start": "198",
+            "chain": "C",
+            "class": "LinkerLike",
+            "end_res": 2062,
+            "start_res": 2061
+          },
+          {
+            "auth_end": "236",
+            "auth_start": "210",
+            "chain": "C",
+            "class": "DisorderedLike",
+            "end_res": 2099,
+            "start_res": 2073
+          },
+          {
+            "auth_end": "264",
+            "auth_start": "241",
+            "chain": "C",
+            "class": "LinkerLike",
+            "end_res": 2112,
+            "start_res": 2104
+          },
+          {
+            "auth_end": "270",
+            "auth_start": "268",
+            "chain": "C",
+            "class": "LinkerLike",
+            "end_res": 2118,
+            "start_res": 2116
+          },
+          {
+            "auth_end": "286",
+            "auth_start": "280",
+            "chain": "C",
+            "class": "Hinge",
+            "end_res": 2134,
+            "start_res": 2128
+          },
+          {
+            "auth_end": "294",
+            "auth_start": "291",
+            "chain": "C",
+            "class": "LinkerLike",
+            "end_res": 2142,
+            "start_res": 2139
+          },
+          {
+            "auth_end": "310",
+            "auth_start": "304",
+            "chain": "C",
+            "class": "Hinge",
+            "end_res": 2158,
+            "start_res": 2152
+          },
+          {
+            "auth_end": "315",
+            "auth_start": "315",
+            "chain": "C",
+            "class": "LinkerLike",
+            "end_res": 2163,
+            "start_res": 2163
+          },
+          {
+            "auth_end": "338",
+            "auth_start": "320",
+            "chain": "C",
+            "class": "DisorderedLike",
+            "end_res": 2186,
+            "start_res": 2168
+          },
+          {
+            "auth_end": "353",
+            "auth_start": "343",
+            "chain": "C",
+            "class": "Hinge",
+            "end_res": 2201,
+            "start_res": 2191
+          },
+          {
+            "auth_end": "365",
+            "auth_start": "359",
+            "chain": "C",
+            "class": "LinkerLike",
+            "end_res": 2213,
+            "start_res": 2207
+          },
+          {
+            "auth_end": "375",
+            "auth_start": "371",
+            "chain": "C",
+            "class": "LinkerLike",
+            "end_res": 2223,
+            "start_res": 2219
+          },
+          {
+            "auth_end": "383",
+            "auth_start": "381",
+            "chain": "C",
+            "class": "LinkerLike",
+            "end_res": 2231,
+            "start_res": 2229
+          },
+          {
+            "auth_end": "393",
+            "auth_start": "390",
+            "chain": "C",
+            "class": "LinkerLike",
+            "end_res": 2241,
+            "start_res": 2238
+          },
+          {
+            "auth_end": "404",
+            "auth_start": "404",
+            "chain": "C",
+            "class": "LinkerLike",
+            "end_res": 2252,
+            "start_res": 2252
+          },
+          {
+            "auth_end": "416",
+            "auth_start": "410",
+            "chain": "C",
+            "class": "LinkerLike",
+            "end_res": 2264,
+            "start_res": 2258
+          },
+          {
+            "auth_end": "431",
+            "auth_start": "423",
+            "chain": "C",
+            "class": "LinkerLike",
+            "end_res": 2279,
+            "start_res": 2271
+          },
+          {
+            "auth_end": "450",
+            "auth_start": "438",
+            "chain": "C",
+            "class": "Hinge",
+            "end_res": 2293,
+            "start_res": 2286
+          },
+          {
+            "auth_end": "492",
+            "auth_start": "454",
+            "chain": "C",
+            "class": "DisorderedLike",
+            "end_res": 2315,
+            "start_res": 2297
+          },
+          {
+            "auth_end": "506",
+            "auth_start": "496",
+            "chain": "C",
+            "class": "LinkerLike",
+            "end_res": 2325,
+            "start_res": 2319
+          },
+          {
+            "auth_end": "537",
+            "auth_start": "517",
+            "chain": "C",
+            "class": "DisorderedLike",
+            "end_res": 2356,
+            "start_res": 2336
+          },
+          {
+            "auth_end": "545",
+            "auth_start": "544",
+            "chain": "C",
+            "class": "LinkerLike",
+            "end_res": 2364,
+            "start_res": 2363
+          },
+          {
+            "auth_end": "574",
+            "auth_start": "555",
+            "chain": "C",
+            "class": "DisorderedLike",
+            "end_res": 2393,
+            "start_res": 2374
+          },
+          {
+            "auth_end": "583",
+            "auth_start": "578",
+            "chain": "C",
+            "class": "LinkerLike",
+            "end_res": 2402,
+            "start_res": 2397
+          },
+          {
+            "auth_end": "591",
+            "auth_start": "589",
+            "chain": "C",
+            "class": "LinkerLike",
+            "end_res": 2410,
+            "start_res": 2408
+          },
+          {
+            "auth_end": "608",
+            "auth_start": "600",
+            "chain": "C",
+            "class": "LinkerLike",
+            "end_res": 2427,
+            "start_res": 2419
+          },
+          {
+            "auth_end": "641",
+            "auth_start": "614",
+            "chain": "C",
+            "class": "LinkerLike",
+            "end_res": 2440,
+            "start_res": 2433
+          },
+          {
+            "auth_end": "647",
+            "auth_start": "645",
+            "chain": "C",
+            "class": "LinkerLike",
+            "end_res": 2446,
+            "start_res": 2444
+          },
+          {
+            "auth_end": "691",
+            "auth_start": "652",
+            "chain": "C",
+            "class": "DisorderedLike",
+            "end_res": 2476,
+            "start_res": 2451
+          },
+          {
+            "auth_end": "701",
+            "auth_start": "698",
+            "chain": "C",
+            "class": "LinkerLike",
+            "end_res": 2486,
+            "start_res": 2483
+          },
+          {
+            "auth_end": "710",
+            "auth_start": "705",
+            "chain": "C",
+            "class": "LinkerLike",
+            "end_res": 2495,
+            "start_res": 2490
+          },
+          {
+            "auth_end": "716",
+            "auth_start": "716",
+            "chain": "C",
+            "class": "LinkerLike",
+            "end_res": 2501,
+            "start_res": 2501
+          },
+          {
+            "auth_end": "732",
+            "auth_start": "729",
+            "chain": "C",
+            "class": "LinkerLike",
+            "end_res": 2517,
+            "start_res": 2514
+          },
+          {
+            "auth_end": "737",
+            "auth_start": "737",
+            "chain": "C",
+            "class": "LinkerLike",
+            "end_res": 2522,
+            "start_res": 2522
+          },
+          {
+            "auth_end": "746",
+            "auth_start": "743",
+            "chain": "C",
+            "class": "LinkerLike",
+            "end_res": 2531,
+            "start_res": 2528
+          },
+          {
+            "auth_end": "758",
+            "auth_start": "757",
+            "chain": "C",
+            "class": "LinkerLike",
+            "end_res": 2543,
+            "start_res": 2542
+          },
+          {
+            "auth_end": "816",
+            "auth_start": "783",
+            "chain": "C",
+            "class": "DisorderedLike",
+            "end_res": 2598,
+            "start_res": 2568
+          },
+          {
+            "auth_end": "857",
+            "auth_start": "826",
+            "chain": "C",
+            "class": "LinkerLike",
+            "end_res": 2615,
+            "start_res": 2608
+          },
+          {
+            "auth_end": "866",
+            "auth_start": "862",
+            "chain": "C",
+            "class": "LinkerLike",
+            "end_res": 2624,
+            "start_res": 2620
+          },
+          {
+            "auth_end": "897",
+            "auth_start": "884",
+            "chain": "C",
+            "class": "LinkerLike",
+            "end_res": 2655,
+            "start_res": 2642
+          },
+          {
+            "auth_end": "913",
+            "auth_start": "910",
+            "chain": "C",
+            "class": "LinkerLike",
+            "end_res": 2671,
+            "start_res": 2668
+          },
+          {
+            "auth_end": "919",
+            "auth_start": "919",
+            "chain": "C",
+            "class": "LinkerLike",
+            "end_res": 2677,
+            "start_res": 2677
+          },
+          {
+            "auth_end": "945",
+            "auth_start": "941",
+            "chain": "C",
+            "class": "LinkerLike",
+            "end_res": 2703,
+            "start_res": 2699
+          },
+          {
+            "auth_end": "976",
+            "auth_start": "968",
+            "chain": "C",
+            "class": "LinkerLike",
+            "end_res": 2734,
+            "start_res": 2726
+          },
+          {
+            "auth_end": "985",
+            "auth_start": "983",
+            "chain": "C",
+            "class": "LinkerLike",
+            "end_res": 2743,
+            "start_res": 2741
+          },
+          {
+            "auth_end": "1049",
+            "auth_start": "1034",
+            "chain": "C",
+            "class": "DisorderedLike",
+            "end_res": 2807,
+            "start_res": 2792
+          },
+          {
+            "auth_end": "1058",
+            "auth_start": "1055",
+            "chain": "C",
+            "class": "LinkerLike",
+            "end_res": 2816,
+            "start_res": 2813
+          },
+          {
+            "auth_end": "1071",
+            "auth_start": "1071",
+            "chain": "C",
+            "class": "LinkerLike",
+            "end_res": 2829,
+            "start_res": 2829
+          },
+          {
+            "auth_end": "1080",
+            "auth_start": "1079",
+            "chain": "C",
+            "class": "LinkerLike",
+            "end_res": 2838,
+            "start_res": 2837
+          },
+          {
+            "auth_end": "1085",
+            "auth_start": "1084",
+            "chain": "C",
+            "class": "LinkerLike",
+            "end_res": 2843,
+            "start_res": 2842
+          },
+          {
+            "auth_end": "1093",
+            "auth_start": "1091",
+            "chain": "C",
+            "class": "LinkerLike",
+            "end_res": 2851,
+            "start_res": 2849
+          },
+          {
+            "auth_end": "1101",
+            "auth_start": "1098",
+            "chain": "C",
+            "class": "LinkerLike",
+            "end_res": 2859,
+            "start_res": 2856
+          },
+          {
+            "auth_end": "1119",
+            "auth_start": "1106",
+            "chain": "C",
+            "class": "Hinge",
+            "end_res": 2877,
+            "start_res": 2864
+          },
+          {
+            "auth_end": "1146",
+            "auth_start": "1123",
+            "chain": "C",
+            "class": "DisorderedLike",
+            "end_res": 2904,
+            "start_res": 2881
+          }
+        ],
+        "hinge": 28,
+        "linker_like": 131
+      },
+      "stage2_3": {
+        "compactness_score": 0.12057831,
+        "contact_density_score": 0.7832473,
+        "secondary_structure_balance_score": 0.44912073,
+        "stability_score": 0.38298634
+      },
+      "stage2_4": {
+        "designability_class": "D_NotRecommended"
+      },
+      "stage2_5": {
+        "helix_loop_helix": 12,
+        "helix_residues": 651,
+        "helix_segments": 54,
+        "long_loop_residues": 869,
+        "loop_fraction": 0.2991394,
+        "loop_residues": 869,
+        "loop_segments": 287,
+        "max_helix_len": 48,
+        "max_loop_len": 24,
+        "max_strand_len": 12,
+        "short_loop_residues": 672,
+        "ss_method": "dssp",
+        "strand_residues": 713,
+        "strand_segments": 131
+      },
+      "stage2_confidence": {
+        "confidence": {
+          "correlation": null,
+          "pae": null,
+          "pae_domains": null,
+          "passes_thresholds": true,
+          "plddt": null,
+          "reject_reasons": [],
+          "reject_summary": null
+        }
+      },
+      "stage2_generative": {
+        "sanity": {
+          "clashes": {
+            "clash_count": 126,
+            "recomputed": false,
+            "reject_code": "gen_sanity:too_many_clashes",
+            "severe_clash_count": 4
+          },
+          "hydrophobic_patches": {
+            "hydrophobic_surface_fraction": 0.3006993,
+            "largest_patch_size": 3,
+            "reject_code": null
+          },
+          "motif": null,
+          "passes_thresholds": false,
+          "reject_reasons": [
+            "gen_sanity:too_many_clashes"
+          ],
+          "secondary_structure": null,
+          "topology_length": null
+        }
+      },
+      "stage2_topology_sanity": {
+        "topology": {
+          "contact_map": {
+            "long_range_contacts": 4917,
+            "long_range_fraction": 0.360167,
+            "long_range_per_residue": 1.6925989,
+            "passes_thresholds": true,
+            "reject_reason": null,
+            "total_contacts": 13652
+          },
+          "fold_integrity": {
+            "chain_count": 3,
+            "component_count": 3,
+            "largest_component_fraction": 1.0,
+            "max_components_per_chain": 1,
+            "passes_thresholds": true,
+            "reject_reason": null
+          },
+          "passes_thresholds": true,
+          "radius_of_gyration": {
+            "gyration": {
+              "assembly_asphericity": 0.13178973,
+              "assembly_rg": 48.027122,
+              "chains": [
+                {
+                  "asphericity": 0.34220308,
+                  "chain": "A",
+                  "ratio": 1.5211636,
+                  "residues": 959,
+                  "rg": 45.466305,
+                  "rg_expected": 29.889162
+                },
+                {
+                  "asphericity": 0.28823686,
+                  "chain": "B",
+                  "ratio": 1.4497727,
+                  "residues": 973,
+                  "rg": 43.571796,
+                  "rg_expected": 30.054226
+                },
+                {
+                  "asphericity": 0.28564933,
+                  "chain": "C",
+                  "ratio": 1.4483899,
+                  "residues": 973,
+                  "rg": 43.530235,
+                  "rg_expected": 30.054226
+                }
+              ],
+              "max_chain_ratio": 1.5211636,
+              "min_chain_ratio": 1.4483899,
+              "worst_chain": "A"
+            },
+            "passes_thresholds": true,
+            "ratio": 1.5211636,
+            "reject_reason": null,
+            "rg": 48.027126,
+            "rg_expected": 29.889162
+          },
+          "reject_reasons": [],
+          "secondary_composition": {
+            "fraction_alpha": 0.2302926,
+            "fraction_beta": 0.29053357,
+            "fraction_coil": 0.47917384,
+            "passes_thresholds": true,
+            "reject_reason": null
+          },
+          "secondary_continuity": {
+            "isolated_bridges": 72,
+            "passes_thresholds": true,
+            "reject_reason": null,
+            "short_helix_classes": 14,
+            "short_helix_segments": 0,
+            "short_sheet_segments": 0,
+            "worst_segments": []
+          }
+        }
+      },
+      "stage3_0": {
+        "has_candidate_interface": false,
+        "interface_filters": {
+          "area": {
+            "interface_area": 900.0,
+            "passes_thresholds": true,
+            "reject_reason": null
+          },
+          "buried_polar": {
+            "fraction_per_interface_residue": 0.06097561,
+            "interface_residue_count": 82,
+            "passes_thresholds": true,
+            "reject_reason": null,
+            "unsatisfied_buried_polar_count": 5
+          },
+          "contact_density": {
+            "contact_density": 0.05,
+            "passes_thresholds": true,
+            "reject_reason": null,
+            "total_contacts": 45
+          },
+          "energy": {
+            "interface_energy_score": 0.889939,
+            "passes_thresholds": true,
+            "reject_reason": null
+          },
+          "passes_thresholds": true,
+          "reject_reasons": [],
+          "shape": {
+            "gap_count": 0,
+            "interface_residue_count": 82,
+            "overlap_count": 0,
+            "passes_thresholds": true,
+            "reject_reason": null,
+            "shape_score": 0.902439
+          }
+        },
+        "interface_patches": [],
+        "surface_fraction": 0.039242685,
+        "surface_residue_count": 114
+      },
+      "stage3_1": {
+        "cavity_count": 0,
+        "core_packing_score": 0.8666667,
+        "largest_cavity_score": 0.0,
+        "mean_core_density": 16.799788,
+        "min_core_density": 8.0,
+        "packing_warning": null
+      },
+      "stage3_2": {
+        "has_symmetry": true,
+        "repeat_count": 3,
+        "repeat_length_estimate": 12,
+        "symmetry_hint": "RepeatLike"
+      },
+      "stage3_3": {
+        "motif_contamination_score": 0.0,
+        "motif_flags": []
+      },
+      "stage4_0": {
+        "per_mode_verdicts": {
+          "binder": "NotRecommended",
+          "enzyme": "NotRecommended",
+          "scaffold": "NotRecommended"
+        }
+      },
+      "stage4_1": {
+        "recommended_action": "Use salvage candidate 1 (973 aa) for scaffold design",
+        "recommended_candidate": {
+          "auth_end": "1146",
+          "auth_start": "27",
+          "chain": "C",
+          "end_res": 972,
+          "index": 0,
+          "length": 973,
+          "start_res": 0
+        }
+      }
+    }
+  ]
+}

@@ -1,13 +1,26 @@
 use anyhow::Result;
+use rayon::prelude::*;
 use std::path::PathBuf;
 
-use crate::core::{Batch, RunEntry, RunReport, Stage, load_structure};
+use crate::core::{
+    Batch, ConfidenceSource, FailedInput, RunEntry, RunReport, Stage, load_structure_with,
+};
 
-pub struct Stage0Parse;
+pub struct Stage0Parse {
+    confidence_source: ConfidenceSource,
+}
 
 impl Stage0Parse {
     pub fn new() -> Self {
-        Self
+        Self {
+            confidence_source: ConfidenceSource::Auto,
+        }
+    }
+
+    /// Sets how the temperature-factor column is interpreted for every input
+    /// of this run (see `core::confidence`).
+    pub fn with_confidence_source(confidence_source: ConfidenceSource) -> Self {
+        Self { confidence_source }
     }
 }
 
@@ -17,8 +30,39 @@ impl Stage for Stage0Parse {
     }
 
     fn run(&self, inputs: &[PathBuf], batch: &mut Batch, report: &mut RunReport) -> Result<()> {
-        for path in inputs {
-            let (protein, stats) = load_structure(path)?;
+        // Inputs parse independently and in parallel. A file that fails,
+        // whether by a parse error or by a panic inside the parser, is
+        // reported under `failed` and leaves the batch; the others carry on.
+        // With one input the failure is still an error, so a single bad
+        // file cannot produce an empty but successful report.
+        let source = self.confidence_source;
+        let parsed: Vec<Result<_, String>> = inputs
+            .par_iter()
+            .map(|path| {
+                match std::panic::catch_unwind(|| load_structure_with(path, source)) {
+                    Ok(Ok(loaded)) => Ok(loaded),
+                    Ok(Err(err)) => Err(format!("{err:#}")),
+                    Err(payload) => Err(format!("parser panicked: {}", panic_message(&payload))),
+                }
+            })
+            .collect();
+        if inputs.len() == 1
+            && let Some(Err(err)) = parsed.first()
+        {
+            anyhow::bail!("{}: {err}", inputs[0].display());
+        }
+        for (path, result) in inputs.iter().zip(parsed) {
+            let (protein, stats) = match result {
+                Ok(loaded) => loaded,
+                Err(error) => {
+                    eprintln!("skipping {}: {error}", path.display());
+                    report.failed.push(FailedInput {
+                        input: path.to_string_lossy().to_string(),
+                        error,
+                    });
+                    continue;
+                }
+            };
             batch.proteins.push(protein);
             report.entries.push(RunEntry {
                 input: path.to_string_lossy().to_string(),
@@ -52,6 +96,9 @@ impl Stage for Stage0Parse {
                 reject_reason: None,
             });
         }
+        if batch.proteins.is_empty() {
+            anyhow::bail!("no input could be parsed");
+        }
         if batch.contact_graph_chain.len() != batch.proteins.len() {
             batch.contact_graph_chain = vec![None; batch.proteins.len()];
         }
@@ -59,5 +106,15 @@ impl Stage for Stage0Parse {
             batch.secondary_labels = vec![None; batch.proteins.len()];
         }
         Ok(())
+    }
+}
+
+fn panic_message(payload: &Box<dyn std::any::Any + Send>) -> String {
+    if let Some(s) = payload.downcast_ref::<&str>() {
+        (*s).to_string()
+    } else if let Some(s) = payload.downcast_ref::<String>() {
+        s.clone()
+    } else {
+        "unknown panic".to_string()
     }
 }

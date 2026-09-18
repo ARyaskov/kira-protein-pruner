@@ -84,6 +84,7 @@ pub(crate) fn compute_packing_stats(
     let mut cavity_count = 0usize;
 
     let mut last_chain = None;
+    let counts = crate::core::neighbors::ca_neighbor_counts(protein, mask, DENSITY_RADIUS, true);
     for i in 0..n {
         if mask[i] != 0 {
             continue;
@@ -92,7 +93,7 @@ pub(crate) fn compute_packing_stats(
             cavity_run = 0;
             last_chain = Some(protein.chain_id[i]);
         }
-        let contact_count = local_contacts(protein, mask, i, DENSITY_RADIUS);
+        let contact_count = counts[i] as usize;
         if contact_count >= CORE_CONTACT_MIN {
             core_densities.push(contact_count as f32);
             if contact_count <= CAVITY_DENSITY_MAX {
@@ -146,6 +147,3 @@ pub(crate) fn compute_packing_stats(
     })
 }
 
-fn local_contacts(protein: &crate::core::Protein, mask: &[u8], idx: usize, radius: f32) -> usize {
-    crate::core::simd::local_contacts::count_local_contacts_same_chain(protein, mask, idx, radius)
-}

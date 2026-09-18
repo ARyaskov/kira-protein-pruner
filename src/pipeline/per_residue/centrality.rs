@@ -174,7 +174,8 @@ pub struct CentralityOptions {
 
 pub fn compute_with_options(protein: &Protein, opts: &CentralityOptions) -> Centrality {
     let n = protein.n_res;
-    let adj = build_adjacency(protein, 8.0, 2);
+    let no_mask = vec![0u8; protein.n_res];
+    let adj = crate::core::neighbors::ca_adjacency(protein, &no_mask, 8.0, 2, true);
     let between = brandes_betweenness_with_samples(&adj, n, opts.betweenness_samples);
     let kc = k_core_decomposition(&adj);
     let cyc = cycle_participation(&adj, n);
@@ -506,34 +507,6 @@ fn rank_norm_u32(values: &[u32]) -> Vec<f32> {
 }
 
 /// Adjacency list of the contact graph.
-fn build_adjacency(protein: &Protein, cutoff: f32, seq_gate: usize) -> Vec<Vec<u32>> {
-    let n = protein.n_res;
-    let mut adj: Vec<Vec<u32>> = vec![Vec::new(); n];
-    let cutoff2 = cutoff * cutoff;
-    for i in 0..n {
-        let ix = protein.ca_x[i];
-        let iy = protein.ca_y[i];
-        let iz = protein.ca_z[i];
-        let chain_i = protein.chain_id[i];
-        for j in (i + 1)..n {
-            if protein.chain_id[j] != chain_i {
-                continue;
-            }
-            if j - i <= seq_gate {
-                continue;
-            }
-            let dx = protein.ca_x[j] - ix;
-            let dy = protein.ca_y[j] - iy;
-            let dz = protein.ca_z[j] - iz;
-            if dx * dx + dy * dy + dz * dz <= cutoff2 {
-                adj[i].push(j as u32);
-                adj[j].push(i as u32);
-            }
-        }
-    }
-    adj
-}
-
 /// Brandes' single-source betweenness centrality (unweighted graph).
 /// Returns scores normalised to [0, 1] for undirected graphs:
 /// `BC(v) = (2 · raw) / ((N-1) · (N-2))`.
@@ -654,7 +627,10 @@ fn next_u64(state: &mut u64) -> u64 {
 
 /// Batagelj-Zaversnik O(m) k-core decomposition.
 /// Returns per-vertex coreness (the maximum k such that v is in the k-core).
-fn k_core_decomposition(adj: &[Vec<u32>]) -> Vec<u32> {
+/// k-core index of every vertex (Batagelj & Zaversnik, O(E)). Public so
+/// callers that only need the core numbers do not have to pay for the
+/// full centrality suite, which includes an O(V·E) betweenness pass.
+pub fn k_core_decomposition(adj: &[Vec<u32>]) -> Vec<u32> {
     let n = adj.len();
     if n == 0 {
         return Vec::new();

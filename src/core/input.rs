@@ -1,9 +1,19 @@
 use anyhow::Result;
 use std::path::Path;
 
+use crate::core::confidence::ConfidenceSource;
 use crate::core::{ParseStats, Protein};
 
 pub fn load_structure<P: AsRef<Path>>(path: P) -> Result<(Protein, ParseStats)> {
+    load_structure_with(path, ConfidenceSource::Auto)
+}
+
+/// Loads a PDB or mmCIF file with an explicit rule for the temperature-factor
+/// column (see `core::confidence`).
+pub fn load_structure_with<P: AsRef<Path>>(
+    path: P,
+    source: ConfidenceSource,
+) -> Result<(Protein, ParseStats)> {
     let path = path.as_ref();
     match path
         .extension()
@@ -11,7 +21,7 @@ pub fn load_structure<P: AsRef<Path>>(path: P) -> Result<(Protein, ParseStats)> 
         .map(|ext| ext.to_ascii_lowercase())
         .as_deref()
     {
-        Some("cif") | Some("mmcif") => crate::core::mmcif::load_mmcif(path),
-        _ => crate::core::pdb::load_pdb(path),
+        Some("cif") | Some("mmcif") => crate::core::mmcif::load_mmcif_with(path, source),
+        _ => crate::core::pdb::load_pdb_with(path, source),
     }
 }

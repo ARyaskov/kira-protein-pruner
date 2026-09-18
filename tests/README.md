@@ -51,3 +51,11 @@ cargo test                       # all tests
 cargo test --lib                 # only the unit-test siblings in src/
 cargo test --test <name>         # one integration-test binary
 ```
+
+## Integration tests — `tests/*.rs`
+
+`tests/golden.rs` runs the built binary (`CARGO_BIN_EXE_kira-protein-pruner`)
+on the structures in the repository. Golden reports live in `tests/golden/`;
+`KIRA_UPDATE_GOLDEN=1 cargo test --test golden` rewrites them after an
+intentional change. `tests/data/natives/` holds the high-resolution crystal
+structures of the native-structure guard.

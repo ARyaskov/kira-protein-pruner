@@ -82,7 +82,6 @@ fn test_unsatisfied_polar_basic() {
     let protein = simple_protein();
     let mask = vec![0u8; protein.n_res];
     let cfg = GeometryConfig::default();
-    let hbonds = compute_approx_hbonds(&protein, &mask, &cfg);
-    let report = compute_unsatisfied_polar(&protein, &mask, &cfg, Some(&hbonds));
+    let report = compute_unsatisfied_polar(&protein, &mask, &cfg, None);
     assert!(report.unsatisfied_buried_polar_count >= 0);
 }

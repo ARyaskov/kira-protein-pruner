@@ -12,6 +12,8 @@ target/
 
 # MSVC Windows builds of rustc generate these, which store debugging information
 *.pdb
+# Protein Data Bank files under tests/data are test data, not debug symbols.
+!tests/data/**/*.pdb
 
 # End of https://www.toptal.com/developers/gitignore/api/rust
 
@@ -19,3 +21,4 @@ target/
 generated/
 .claude/
 .cursor/
+research/

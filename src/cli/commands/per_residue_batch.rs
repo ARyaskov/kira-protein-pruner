@@ -88,10 +88,10 @@ pub fn cmd_per_residue_batch(args: PerResidueBatchArgs) -> Result<()> {
 
     writeln!(
         out,
-        "protein_id\tchain\tresidue_index\taa\tplddt\tphi\tpsi\tomega\tss_label\t\
+        "protein_id\tchain\tresidue_index\tauth_seq\tins_code\taa\tplddt\tphi\tpsi\tomega\tss_label\t\
          degree_8a\tneighbor_count_10a\tcb_neighbor_count_8a\t\
          hydrophobic_neighbor_count\tcharged_neighbor_count\t\
-         is_core\tis_surface\tlocal_contact_density\tsap_value\trama_zone\t\
+         is_core\tis_surface\tlocal_contact_density\tsap_value\trama_zone\trama_score\t\
          ca_bond_outlier\tomega_strained\tis_hydrophobic\tis_charged\t\
          betweenness\tk_core\tcycle_participation\ttls\ttls_label\tctls\tlocation_type\t\
          position_risk_tier\tis_aromatic_anchor\tbetw_pct\tis_metal_anchor"
@@ -109,13 +109,13 @@ pub fn cmd_per_residue_batch(args: PerResidueBatchArgs) -> Result<()> {
             use std::fmt::Write as _;
             write!(
                 &mut line_buf,
-                "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.6}\t{}\t{}\t{:.4}\t{}\t{}\t{}\t{}\t{}\t{:.4}\t{}\n",
-                r.protein_id, r.chain, r.residue_index, r.aa,
+                "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.6}\t{}\t{}\t{:.4}\t{}\t{}\t{}\t{}\t{}\t{:.4}\t{}\n",
+                r.protein_id, r.chain, r.residue_index, r.auth_seq, r.ins_code, r.aa,
                 f32_or_nan(r.plddt), f32_or_nan(r.phi), f32_or_nan(r.psi), f32_or_nan(r.omega),
                 r.ss_label, r.degree_8a, r.neighbor_count_10a, r.cb_neighbor_count_8a,
                 r.hydrophobic_neighbor_count, r.charged_neighbor_count,
                 r.is_core, r.is_surface, r.local_contact_density, r.sap_value,
-                r.rama_zone, r.ca_bond_outlier, r.omega_strained,
+                r.rama_zone, f32_or_nan(r.rama_score), r.ca_bond_outlier, r.omega_strained,
                 r.is_hydrophobic, r.is_charged,
                 r.betweenness, r.k_core, r.cycle_participation, r.tls, r.tls_label,
                 f32_or_nan(r.ctls), r.location_type,

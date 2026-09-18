@@ -17,7 +17,7 @@ fn extended_chain(n: usize) -> Protein {
     p.o_x = p.c_x.clone();
     p.o_y = vec![2.0; n];
     p.o_z = vec![0.0; n];
-    p.plddt = vec![90.0; n];
+    p.plddt = Some(vec![90.0; n]);
     p.populate_cb();
     p
 }

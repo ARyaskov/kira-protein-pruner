@@ -116,7 +116,7 @@ pub(crate) fn read_modelcif(
 pub(super) fn field<'a>(columns: &[&str], row: &[&'a str], name: &str) -> Result<&'a str> {
     columns
         .iter()
-        .position(|&column| column == name)
+        .position(|&column| column.eq_ignore_ascii_case(name))
         .map(|i| row[i])
         .with_context(|| format!("missing {name}"))
 }

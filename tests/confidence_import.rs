@@ -125,4 +125,22 @@ fn modelcif_metrics_are_mapped_by_label_and_model() {
     ));
     assert_eq!(report["plddt"]["mean_plddt"], 85.0);
     assert_eq!(report["pae"]["mean_pae_interface"], 5.0);
+    let mixed_case = std::fs::read_to_string(&metrics)
+        .unwrap()
+        .lines()
+        .map(|line| {
+            if line.starts_with('_') || line == "loop_" {
+                line.to_ascii_uppercase()
+            } else {
+                line.to_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    std::fs::write(&metrics, mixed_case).unwrap();
+    let changed = confidence(run(
+        &structure,
+        &["--modelcif-metrics", metrics.to_str().unwrap()],
+    ));
+    assert_eq!(changed, report);
 }

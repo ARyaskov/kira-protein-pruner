@@ -1,5 +1,11 @@
 use anyhow::{Context, Result, ensure};
 
+pub(crate) fn starts_with_ascii(value: &str, prefix: &str) -> bool {
+    value
+        .get(..prefix.len())
+        .is_some_and(|part| part.eq_ignore_ascii_case(prefix))
+}
+
 /// Visit rows of a CIF category, including categories encoded as singleton items.
 pub(crate) fn visit_category<'a>(
     input: &'a str,
@@ -18,7 +24,7 @@ pub(crate) fn visit_category<'a>(
                 columns.push(tokens.next().expect("column").value);
             }
             ensure!(!columns.is_empty(), "CIF loop missing columns");
-            let matching = columns[0].starts_with(category);
+            let matching = starts_with_ascii(columns[0], category);
             row.clear();
             while tokens.peek().is_some_and(|token| !token.is_control()) {
                 row.push(tokens.next().expect("row value").value);
@@ -35,7 +41,7 @@ pub(crate) fn visit_category<'a>(
                 .next()
                 .filter(|t| !t.is_control())
                 .context("CIF tag without value")?;
-            if token.value.starts_with(category) {
+            if starts_with_ascii(token.value, category) {
                 singleton_columns.push(token.value);
                 singleton_values.push(value.value);
             }

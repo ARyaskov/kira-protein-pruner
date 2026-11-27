@@ -146,3 +146,34 @@ fn nonfinite_atom_coordinates_fail_with_identity_in_all_readers() {
         }
     }
 }
+
+#[test]
+fn readers_ignore_cif_tag_and_loop_keyword_case() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("mixed.cif");
+    let source = include_str!("data/interoperability/polymer.cif");
+    let changed = source
+        .lines()
+        .map(|line| {
+            if line.starts_with('_') || line == "loop_" || line.starts_with("data_") {
+                line.to_ascii_uppercase()
+            } else {
+                line.to_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    for parser in [MmcifParser::Full, MmcifParser::AtomSite] {
+        std::fs::write(&path, source).unwrap();
+        let (expected, metadata) =
+            load_structure_with_parser(&path, ConfidenceSource::BFactor, parser).unwrap();
+        std::fs::write(&path, &changed).unwrap();
+        let (actual, parsed) =
+            load_structure_with_parser(&path, ConfidenceSource::BFactor, parser).unwrap();
+        assert_eq!(actual.ca_x, expected.ca_x);
+        assert_eq!(actual.res_seq, expected.res_seq);
+        assert_eq!(actual.label_seq, expected.label_seq);
+        assert_eq!(actual.chain_labels, expected.chain_labels);
+        assert_eq!(parsed.model, metadata.model);
+    }
+}

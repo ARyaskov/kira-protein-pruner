@@ -1,3 +1,4 @@
+use crate::core::cif_tables::starts_with_ascii;
 use anyhow::{Context, Result};
 use kira_mmcif::{AtomName, MmCifError, ReadOptions, read_mmcif_from};
 use memmap2::Mmap;
@@ -274,7 +275,7 @@ fn mmcif_scan_metadata(path: &Path) -> (bool, bool) {
     for line in reader.lines() {
         let Ok(line) = line else { break };
         let t = line.trim_start();
-        if t.starts_with("_atom_site.") {
+        if starts_with_ascii(t, "_atom_site.") {
             in_atom_site = true;
             continue;
         }
@@ -367,7 +368,7 @@ fn parse_mmcif_bytes(bytes: &[u8], source: ConfidenceSource) -> Result<(Protein,
             }
         }
 
-        if trimmed.starts_with("loop_") {
+        if starts_with_ascii(trimmed, "loop_") {
             in_loop = true;
             collecting_cols = true;
             loop_is_atom_site = false;
@@ -378,7 +379,7 @@ fn parse_mmcif_bytes(bytes: &[u8], source: ConfidenceSource) -> Result<(Protein,
 
         if in_loop && collecting_cols {
             if trimmed.starts_with('_') {
-                if trimmed.starts_with("_atom_site.") {
+                if starts_with_ascii(trimmed, "_atom_site.") {
                     loop_is_atom_site = true;
                     cols.push(trimmed);
                 }
@@ -474,7 +475,7 @@ fn parse_mmcif_bytes(bytes: &[u8], source: ConfidenceSource) -> Result<(Protein,
                     }
                 }
             } else if is_loop_terminator(trimmed) {
-                if trimmed.starts_with("loop_") {
+                if starts_with_ascii(trimmed, "loop_") {
                     in_loop = true;
                     collecting_cols = true;
                     loop_is_atom_site = false;
@@ -614,22 +615,22 @@ fn map_atom_site_columns(
     let mut occupancy = None;
     let mut auth = AuthColumns::default();
     for (idx, col) in cols.iter().enumerate() {
-        match *col {
-            "_atom_site.group_PDB" => group = Some(idx),
+        match col.to_ascii_lowercase().as_str() {
+            "_atom_site.group_pdb" => group = Some(idx),
             "_atom_site.label_atom_id" => atom = Some(idx),
             "_atom_site.label_comp_id" => comp = Some(idx),
             "_atom_site.label_asym_id" => chain = Some(idx),
             "_atom_site.label_seq_id" => seq = Some(idx),
-            "_atom_site.Cartn_x" => x = Some(idx),
-            "_atom_site.Cartn_y" => y = Some(idx),
-            "_atom_site.Cartn_z" => z = Some(idx),
+            "_atom_site.cartn_x" => x = Some(idx),
+            "_atom_site.cartn_y" => y = Some(idx),
+            "_atom_site.cartn_z" => z = Some(idx),
             "_atom_site.label_alt_id" => alt = Some(idx),
-            "_atom_site.pdbx_PDB_model_num" => model = Some(idx),
-            "_atom_site.B_iso_or_equiv" => b = Some(idx),
+            "_atom_site.pdbx_pdb_model_num" => model = Some(idx),
+            "_atom_site.b_iso_or_equiv" => b = Some(idx),
             "_atom_site.occupancy" => occupancy = Some(idx),
             "_atom_site.auth_seq_id" => auth.seq = Some(idx),
             "_atom_site.auth_asym_id" => auth.chain = Some(idx),
-            "_atom_site.pdbx_PDB_ins_code" => auth.ins = Some(idx),
+            "_atom_site.pdbx_pdb_ins_code" => auth.ins = Some(idx),
             _ => {}
         }
     }
@@ -846,9 +847,9 @@ fn is_loop_terminator(line: &str) -> bool {
     let t = line.trim_start();
     t.is_empty()
         || t.starts_with('#')
-        || t.starts_with("loop_")
-        || t.starts_with("data_")
-        || t.starts_with("stop_")
+        || starts_with_ascii(t, "loop_")
+        || starts_with_ascii(t, "data_")
+        || starts_with_ascii(t, "stop_")
         || t.starts_with('_')
 }
 

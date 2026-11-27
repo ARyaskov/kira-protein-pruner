@@ -58,3 +58,59 @@ fn selects_first_model_and_preserves_a_single_conformer() {
         assert_eq!(protein.o_x[0], 2.0);
     }
 }
+
+#[test]
+fn mmcif_fragment_round_trips_both_residue_identifiers_and_absolute_positions() {
+    use kira_protein_pruner::core::structure_output::write_mmcif_fragment;
+
+    let files = tempfile::tempdir().unwrap();
+    let input = files.path().join("source.cif");
+    let output = files.path().join("fragment.cif");
+    std::fs::write(
+        &input,
+        concat!(
+            "data_source\nloop_\n",
+            "_atom_site.group_PDB\n_atom_site.id\n_atom_site.type_symbol\n",
+            "_atom_site.label_atom_id\n_atom_site.label_comp_id\n_atom_site.label_asym_id\n",
+            "_atom_site.label_entity_id\n_atom_site.label_seq_id\n_atom_site.auth_asym_id\n",
+            "_atom_site.auth_seq_id\n_atom_site.pdbx_PDB_ins_code\n",
+            "_atom_site.Cartn_x\n_atom_site.Cartn_y\n_atom_site.Cartn_z\n",
+            "ATOM 1 C CA ALA SUB 1 8 AA 52 A 24.125 -9.125 81.250\n",
+            "ATOM 2 C CA GLY SUB 1 9 AA 70 ? 28.000 -9.125 81.250\n",
+            "#\n",
+        ),
+    )
+    .unwrap();
+    let (source, _) =
+        load_structure_with_parser(&input, ConfidenceSource::BFactor, MmcifParser::Full).unwrap();
+    assert!(source.is_sequential(0), "polymer positions 8 and 9");
+    let mut file = std::fs::File::create(&output).unwrap();
+    write_mmcif_fragment(&mut file, &source, 0..1).unwrap();
+    let (fragment, _) =
+        load_structure_with_parser(&output, ConfidenceSource::BFactor, MmcifParser::Full).unwrap();
+    assert_eq!(fragment.auth_chain(0), "AA");
+    assert_eq!(fragment.auth_residue(0), "52A");
+    assert_eq!(fragment.label_chain(0), Some("SUB"));
+    assert_eq!(fragment.label_seq(0), Some(8));
+    assert_eq!(fragment.center_offset, [24.125, -9.125, 81.25]);
+}
+
+#[test]
+fn pdb_reader_accepts_hybrid36_and_honors_ter() {
+    let files = tempfile::tempdir().unwrap();
+    let input = files.path().join("hybrid.pdb");
+    std::fs::write(
+        &input,
+        concat!(
+            "ATOM      1  CA  ALA AA000      24.125   0.000   0.000  1.00  0.00           C\n",
+            "TER\n",
+            "ATOM      2  CA  GLY AA001      28.000   0.000   0.000  1.00  0.00           C\n",
+        ),
+    )
+    .unwrap();
+    let (protein, _) =
+        load_structure_with_parser(&input, ConfidenceSource::BFactor, MmcifParser::Auto).unwrap();
+    assert_eq!(protein.res_seq, [10000, 10001]);
+    assert_ne!(protein.chain_id[0], protein.chain_id[1]);
+    assert!(!protein.is_sequential(0));
+}

@@ -64,6 +64,7 @@ pub struct Stage3SalvageCandidates {
     max_loop_fraction: f32,
     min_loop_fraction: f32,
     emit_dir: Option<PathBuf>,
+    emit_mmcif_dir: Option<PathBuf>,
     rg_min_mult: f32,
     rg_max_mult: f32,
     min_contacts: f32,
@@ -120,6 +121,7 @@ impl Stage3SalvageCandidates {
             max_loop_fraction,
             min_loop_fraction,
             emit_dir,
+            emit_mmcif_dir: None,
             rg_min_mult,
             rg_max_mult,
             min_contacts,
@@ -139,6 +141,11 @@ impl Stage3SalvageCandidates {
             geometry_config,
             interface_config,
         }
+    }
+
+    pub fn with_mmcif_output(mut self, directory: Option<PathBuf>) -> Self {
+        self.emit_mmcif_dir = directory;
+        self
     }
 }
 
@@ -229,7 +236,22 @@ impl Stage for Stage3SalvageCandidates {
             }
 
             if let Some(dir) = &self.emit_dir {
-                emit_candidates(dir, &report.entries[idx].input, protein, &candidates)?;
+                emit_candidates(
+                    dir,
+                    &report.entries[idx].input,
+                    protein,
+                    &candidates,
+                    CandidateFormat::Pdb,
+                )?;
+            }
+            if let Some(dir) = &self.emit_mmcif_dir {
+                emit_candidates(
+                    dir,
+                    &report.entries[idx].input,
+                    protein,
+                    &candidates,
+                    CandidateFormat::Mmcif,
+                )?;
             }
 
             let entry = &mut report.entries[idx];
@@ -435,11 +457,8 @@ fn analyse_segment(
         }
     });
     // One grid-built graph per segment, shared by every stage that wants it.
-    let graph = crate::core::contact_graph::build_contact_graph(
-        &sub,
-        &sub_mask,
-        SEGMENT_CONTACT_CUTOFF,
-    );
+    let graph =
+        crate::core::contact_graph::build_contact_graph(&sub, &sub_mask, SEGMENT_CONTACT_CUTOFF);
 
     // --- cheap stages, needed for the score ---------------------------
     let (stage2, _) = crate::pipeline::topology_basic::compute_topology_stats(
@@ -502,37 +521,43 @@ fn analyse_segment(
     }
 
     // --- the rest ------------------------------------------------------
-    let stage2_2 =
-        crate::pipeline::flexible::compute_flexible_stats_with_graph(
-            &sub,
-            &sub_mask,
-            &graph,
-            sub_labels.as_deref(),
-            min_helix_len,
-            min_strand_len,
-        )?;
+    let stage2_2 = crate::pipeline::flexible::compute_flexible_stats_with_graph(
+        &sub,
+        &sub_mask,
+        &graph,
+        sub_labels.as_deref(),
+        min_helix_len,
+        min_strand_len,
+    )?;
     let stage2_3 =
         crate::pipeline::stability::compute_stability_stats(&sub, &sub_mask, &stage2, &stage2_5)?;
-    let stage2_4 =
-        crate::pipeline::designability::compute_designability_stats(&stage2_1, &stage2_3, &stage2_5);
+    let stage2_4 = crate::pipeline::designability::compute_designability_stats(
+        &stage2_1, &stage2_3, &stage2_5,
+    );
 
     let stage3_0 = if enable_stage3_0 {
-        Some(crate::pipeline::interface::compute_interface_stats_with_graph(
-            &sub,
-            &sub_mask,
-            Some(&graph),
-            interface_config,
-        )?)
+        Some(
+            crate::pipeline::interface::compute_interface_stats_with_graph(
+                &sub,
+                &sub_mask,
+                Some(&graph),
+                interface_config,
+            )?,
+        )
     } else {
         None
     };
     let stage3_1 = if enable_stage3_1 {
-        Some(crate::pipeline::packing::compute_packing_stats(&sub, &sub_mask)?)
+        Some(crate::pipeline::packing::compute_packing_stats(
+            &sub, &sub_mask,
+        )?)
     } else {
         None
     };
     let stage3_2 = if enable_stage3_2 {
-        Some(crate::pipeline::symmetry::compute_symmetry_stats(&sub, &sub_mask)?)
+        Some(crate::pipeline::symmetry::compute_symmetry_stats(
+            &sub, &sub_mask,
+        )?)
     } else {
         None
     };
@@ -615,11 +640,17 @@ fn compute_salvage_score(
     }
 }
 
+enum CandidateFormat {
+    Pdb,
+    Mmcif,
+}
+
 fn emit_candidates(
     dir: &Path,
     input: &str,
     protein: &crate::core::Protein,
     candidates: &[SalvageCandidate],
+    format: CandidateFormat,
 ) -> Result<()> {
     if candidates.is_empty() {
         return Ok(());
@@ -630,16 +661,44 @@ fn emit_candidates(
         .and_then(|s| s.to_str())
         .unwrap_or("input");
 
+    let extension = match format {
+        CandidateFormat::Pdb => "pdb",
+        CandidateFormat::Mmcif => "cif",
+    };
     for (rank, cand) in candidates.iter().enumerate() {
         let filename = format!(
-            "{}_chain{}_{}_{}_rank{}.pdb",
-            stem, cand.chain, cand.auth_start, cand.auth_end, rank + 1
+            "{}_chain{}_{}_{}_rank{}.{extension}",
+            stem,
+            filename_component(&cand.chain),
+            cand.auth_start,
+            cand.auth_end,
+            rank + 1
         );
         let path = dir.join(filename);
         let mut file = File::create(&path).with_context(|| format!("write {}", path.display()))?;
-        write_candidate_pdb(&mut file, protein, cand)?;
+        match format {
+            CandidateFormat::Pdb => write_candidate_pdb(&mut file, protein, cand)?,
+            CandidateFormat::Mmcif => crate::core::structure_output::write_mmcif_fragment(
+                &mut file,
+                protein,
+                cand.global_start..cand.global_start + cand.kept_residues,
+            )?,
+        }
     }
     Ok(())
+}
+
+fn filename_component(label: &str) -> String {
+    use std::fmt::Write as _;
+    let mut name = String::new();
+    for byte in label.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_') {
+            name.push(char::from(byte));
+        } else {
+            write!(name, "%{byte:02X}").expect("writing to a string");
+        }
+    }
+    name
 }
 
 fn ready_summary(
@@ -670,9 +729,20 @@ fn write_candidate_pdb<W: Write>(
     cand: &SalvageCandidate,
 ) -> Result<()> {
     let mut serial = 1usize;
-    // PDB has a single chain column; multi-letter mmCIF labels cannot be
-    // represented, so the first character is written.
-    let chain_id = cand.chain.chars().next().unwrap_or('A');
+    let chain_id = cand
+        .chain
+        .chars()
+        .next()
+        .filter(|id| id.is_ascii_alphanumeric())
+        .unwrap_or('A');
+    if cand.chain != chain_id.to_string() {
+        writeln!(
+            out,
+            "REMARK 950 CHAIN_MAP {chain_id} {}",
+            serde_json::to_string(&cand.chain)?
+        )?;
+    }
+    let [offset_x, offset_y, offset_z] = protein.center_offset;
     let first = cand.global_start;
     let last = first + cand.kept_residues;
     if last > protein.n_res {
@@ -694,9 +764,9 @@ fn write_candidate_pdb<W: Write>(
             chain_id,
             res_seq,
             ins_code,
-            protein.n_x[idx],
-            protein.n_y[idx],
-            protein.n_z[idx],
+            protein.n_x[idx] + offset_x,
+            protein.n_y[idx] + offset_y,
+            protein.n_z[idx] + offset_z,
         )?;
         serial += 1;
         write_atom(
@@ -707,9 +777,9 @@ fn write_candidate_pdb<W: Write>(
             chain_id,
             res_seq,
             ins_code,
-            protein.ca_x[idx],
-            protein.ca_y[idx],
-            protein.ca_z[idx],
+            protein.ca_x[idx] + offset_x,
+            protein.ca_y[idx] + offset_y,
+            protein.ca_z[idx] + offset_z,
         )?;
         serial += 1;
         write_atom(
@@ -720,9 +790,9 @@ fn write_candidate_pdb<W: Write>(
             chain_id,
             res_seq,
             ins_code,
-            protein.c_x[idx],
-            protein.c_y[idx],
-            protein.c_z[idx],
+            protein.c_x[idx] + offset_x,
+            protein.c_y[idx] + offset_y,
+            protein.c_z[idx] + offset_z,
         )?;
         serial += 1;
         write_atom(
@@ -733,9 +803,9 @@ fn write_candidate_pdb<W: Write>(
             chain_id,
             res_seq,
             ins_code,
-            protein.o_x[idx],
-            protein.o_y[idx],
-            protein.o_z[idx],
+            protein.o_x[idx] + offset_x,
+            protein.o_y[idx] + offset_y,
+            protein.o_z[idx] + offset_z,
         )?;
         serial += 1;
     }
@@ -762,7 +832,11 @@ fn write_atom<W: Write>(
     // the element lands in columns 13-14 as parsers expect. Serial numbers
     // past 99999 and residue numbers past 9999 use hybrid-36, which
     // PyMOL, ChimeraX, cctbx and Biopython read back.
-    let padded_name = if name.len() < 4 { format!(" {name:<3}") } else { name.to_string() };
+    let padded_name = if name.len() < 4 {
+        format!(" {name:<3}")
+    } else {
+        name.to_string()
+    };
     let element = &name[..1];
     writeln!(
         out,
@@ -797,7 +871,11 @@ fn hybrid36(width: u32, value: i64) -> String {
         UPPER
     } else {
         v -= block;
-        if (0..block).contains(&v) { LOWER } else { return "*".repeat(w) }
+        if (0..block).contains(&v) {
+            LOWER
+        } else {
+            return "*".repeat(w);
+        }
     };
     v += 10 * 36i64.pow(width - 1);
     let mut out = vec![b'0'; w];
@@ -836,7 +914,10 @@ mod writer_tests {
     #[test]
     fn atom_line_has_fixed_columns() {
         let mut buf = Vec::new();
-        super::write_atom(&mut buf, 123456, "CA", "GLY", 'B', 12345, ' ', 1.0, -2.5, 300.125).unwrap();
+        super::write_atom(
+            &mut buf, 123456, "CA", "GLY", 'B', 12345, ' ', 1.0, -2.5, 300.125,
+        )
+        .unwrap();
         let line = String::from_utf8(buf).unwrap();
         let line = line.trim_end_matches('\n');
         assert_eq!(&line[0..6], "ATOM  ");

@@ -535,6 +535,9 @@ pub struct RunArgs {
     #[arg(long, help = "Emit salvaged candidate PDBs into this directory")]
     pub emit_salvaged_pdb: Option<PathBuf>,
 
+    #[arg(long, help = "Emit salvaged candidate mmCIF files into this directory")]
+    pub emit_salvaged_mmcif: Option<PathBuf>,
+
     #[arg(
         long,
         default_value_t = true,

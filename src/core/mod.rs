@@ -16,6 +16,7 @@ pub mod sasa;
 pub mod short_report;
 pub mod simd;
 pub mod stats;
+pub mod structure_output;
 
 pub use crate::pipeline::designability::{
     DesignabilityClass, Stage2Designability, Stage2DesignabilityStats,

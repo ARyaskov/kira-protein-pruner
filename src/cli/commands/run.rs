@@ -255,33 +255,36 @@ pub fn cmd_run(args: RunArgs) -> Result<()> {
         )));
     }
     if args.salvage_top_k > 0 {
-        stages.push(Box::new(Stage3SalvageCandidates::new(
-            args.salvage_min_len,
-            args.salvage_top_k,
-            args.salvage_min_score,
-            args.salvage_target_len,
-            salvage_loop_max,
-            args.salvage_min_loop_fraction,
-            args.emit_salvaged_pdb.clone(),
-            args.stage2_rg_min,
-            args.stage2_rg_max,
-            args.stage2_min_contacts,
-            args.stage2_max_fragments,
-            args.stage2_5_min_helix,
-            args.stage2_5_min_strand,
-            min_hlh,
-            args.stage2_5_long_loop_min_len,
-            args.stage2_1_min_domain_residues,
-            args.stage2_1_min_density,
-            args.stage3_0,
-            args.stage3_1,
-            args.stage3_2,
-            args.stage3_3,
-            args.stage4_0,
-            args.salvage_allow_multidomain,
-            geom_cfg.clone(),
-            interface_cfg.clone(),
-        )));
+        stages.push(Box::new(
+            Stage3SalvageCandidates::new(
+                args.salvage_min_len,
+                args.salvage_top_k,
+                args.salvage_min_score,
+                args.salvage_target_len,
+                salvage_loop_max,
+                args.salvage_min_loop_fraction,
+                args.emit_salvaged_pdb.clone(),
+                args.stage2_rg_min,
+                args.stage2_rg_max,
+                args.stage2_min_contacts,
+                args.stage2_max_fragments,
+                args.stage2_5_min_helix,
+                args.stage2_5_min_strand,
+                min_hlh,
+                args.stage2_5_long_loop_min_len,
+                args.stage2_1_min_domain_residues,
+                args.stage2_1_min_density,
+                args.stage3_0,
+                args.stage3_1,
+                args.stage3_2,
+                args.stage3_3,
+                args.stage4_0,
+                args.salvage_allow_multidomain,
+                geom_cfg.clone(),
+                interface_cfg.clone(),
+            )
+            .with_mmcif_output(args.emit_salvaged_mmcif.clone()),
+        ));
     }
     if args.stage4_0 {
         stages.push(Box::new(Stage4Verdict::new()));

@@ -157,6 +157,7 @@ pub(crate) fn load_mmcif_with_parser(
             chain.auth_id.as_str().to_string()
         };
         protein.chain_labels.push(auth_label);
+        protein.label_chains.push(chain.id.as_str().to_owned());
         for residue in &chain.residues {
             let mut n = None;
             let mut ca = None;
@@ -229,6 +230,7 @@ pub(crate) fn load_mmcif_with_parser(
                 .or(residue.seq_id)
                 .unwrap_or(protein.aa.len() as i32);
             protein.res_seq.push(auth_seq);
+            protein.label_seq.push(residue.seq_id);
             protein.ins_code.push(residue.ins_code.unwrap_or(b' '));
         }
     }
@@ -330,6 +332,7 @@ fn parse_mmcif_bytes(bytes: &[u8], source: ConfidenceSource) -> Result<(Protein,
 
     let mut chain_map: HashMap<String, u8> = HashMap::new();
     let mut chain_labels: Vec<String> = Vec::new();
+    let mut label_chains: Vec<String> = Vec::new();
     let mut chain_order: Vec<u8> = Vec::new();
     let mut residues: HashMap<u8, BTreeMap<i32, ResidueAccum>> = HashMap::new();
     let mut stats = ParseStats {
@@ -456,6 +459,7 @@ fn parse_mmcif_bytes(bytes: &[u8], source: ConfidenceSource) -> Result<(Protein,
                             },
                             &mut chain_map,
                             &mut chain_labels,
+                            &mut label_chains,
                             &mut chain_order,
                             &mut residues,
                             &mut stats,
@@ -538,12 +542,14 @@ fn parse_mmcif_bytes(bytes: &[u8], source: ConfidenceSource) -> Result<(Protein,
                 protein.aa.push(aa);
                 protein.chain_id.push(chain_id);
                 protein.res_seq.push(res.auth_seq.unwrap_or(*seq_id));
+                protein.label_seq.push(Some(*seq_id));
                 protein.ins_code.push(res.ins_code);
             }
         }
     }
 
     protein.chain_labels = chain_labels;
+    protein.label_chains = label_chains;
     protein.n_res = protein.aa.len();
     stats.residues_kept = protein.n_res;
 
@@ -664,6 +670,7 @@ fn process_atom_site_row(
     auth: AuthColumns,
     chain_map: &mut HashMap<String, u8>,
     chain_labels: &mut Vec<String>,
+    label_chains: &mut Vec<String>,
     chain_order: &mut Vec<u8>,
     residues: &mut HashMap<u8, BTreeMap<i32, ResidueAccum>>,
     stats: &mut ParseStats,
@@ -738,6 +745,7 @@ fn process_atom_site_row(
             .filter(|v| *v != "." && *v != "?")
             .unwrap_or(chain_label);
         chain_labels.push(auth_chain.to_string());
+        label_chains.push(chain_label.to_owned());
         chain_id
     };
 

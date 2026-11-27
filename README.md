@@ -736,13 +736,12 @@ block records the SIMD state.
 
 ## mmCIF readers
 
-`--mmcif-parser` selects how mmCIF is read. `full` is the `kira-mmcif`
-reader; `atom-site` reads only the `_atom_site` loop (plus the metadata
-scan the confidence probe needs) from the bytes in memory; `auto`, the
-default, uses the full reader and falls back to the atom-site reader when
-the full one rejects the file. The two readers produce identical reports
-on every structure in the repository. The former fallback, which rewrote
-the file into a temporary path and re-read it, is gone.
+`--mmcif-parser` selects the reader. `full` uses `kira-mmcif`, while
+`atom-site` reads the `_atom_site` loop directly. `auto` starts with the
+full reader and falls back for supported parse errors. When the full
+reader encounters alternate locations, the atom-site reader selects a
+single residue conformer using Cα occupancy. The full JSON records the
+reader used and the selected model number.
 
 ## Modified residues and HETATM
 
@@ -799,12 +798,13 @@ His-tag or a histidine-rich design is counted; `net_charge` is the sum
 rounded to the nearest integer, `net_charge_ph7` keeps the fraction and
 the gates use it, and `histidine_count` is reported.
 
-## Salvage PDB output
+## Salvage structure output
 
-Atom names start in column 14 as the format requires, the element symbol
-is written in columns 77-78, and serial numbers past 99999 or residue
-numbers past 9999 use hybrid-36 (the cctbx scheme, read by PyMOL,
-ChimeraX and Biopython) instead of overflowing their columns.
+`--emit-salvaged-mmcif DIR` writes backbone coordinates in the input frame
+and retains author and polymer identifiers. `--emit-salvaged-pdb DIR`
+also uses the input frame. PDB fragments carry a `REMARK 950 CHAIN_MAP`
+when an author chain name needs to be mapped to one character. PDB residue
+numbers above 9999 use hybrid-36 and can be loaded back by the pruner.
 
 ## Tests
 

@@ -80,12 +80,13 @@ pub fn load_pdb_with<P: AsRef<Path>>(
     let mut residues: Vec<ResidueAccum> = Vec::new();
     let mut index: HashMap<ResidueKey, usize> = HashMap::new();
 
-    let mut chain_label_to_id: HashMap<u8, u8> = HashMap::new();
+    let mut chain_label_to_id: HashMap<(u8, usize), u8> = HashMap::new();
     let mut chain_labels: Vec<String> = Vec::new();
     let mut predictor_metadata = false;
     let mut experimental_metadata = false;
 
     let mut model = None;
+    let mut segment = 0;
     for line in reader.lines() {
         let line = line?;
         if line.starts_with("MODEL ") {
@@ -102,6 +103,10 @@ pub fn load_pdb_with<P: AsRef<Path>>(
         }
         if line.starts_with("ENDMDL") && model.is_some() {
             break;
+        }
+        if line.starts_with("TER ") || line == "TER" {
+            segment += 1;
+            continue;
         }
         let is_atom = line.starts_with("ATOM  ");
         let is_hetatm = line.starts_with("HETATM");
@@ -135,7 +140,7 @@ pub fn load_pdb_with<P: AsRef<Path>>(
             continue;
         }
         let raw_chain = line.as_bytes().get(21).copied().unwrap_or(b' ');
-        let chain_id = if let Some(&id) = chain_label_to_id.get(&raw_chain) {
+        let chain_id = if let Some(&id) = chain_label_to_id.get(&(raw_chain, segment)) {
             id
         } else {
             let count = chain_label_to_id.len();
@@ -145,7 +150,7 @@ pub fn load_pdb_with<P: AsRef<Path>>(
                 );
             }
             let id = count as u8;
-            chain_label_to_id.insert(raw_chain, id);
+            chain_label_to_id.insert((raw_chain, segment), id);
             chain_labels.push(if raw_chain == b' ' {
                 String::new()
             } else {
@@ -154,7 +159,7 @@ pub fn load_pdb_with<P: AsRef<Path>>(
             id
         };
         let ins_code = line.as_bytes().get(26).copied().unwrap_or(b' ');
-        let res_seq = slice_trim(&line, 22, 26).parse::<i32>().ok();
+        let res_seq = decode_pdb_residue_number(slice_trim(&line, 22, 26));
         let (x, y, z) = match (
             slice_trim(&line, 30, 38).parse::<f32>(),
             slice_trim(&line, 38, 46).parse::<f32>(),
@@ -336,6 +341,25 @@ pub(crate) fn apply_b_column_verdict(
     ConfidenceProvenance::from_probe(source, probe, verdict)
 }
 
+fn decode_pdb_residue_number(field: &str) -> Option<i32> {
+    if let Ok(value) = field.parse() {
+        return Some(value);
+    }
+    if field.len() != 4 {
+        return None;
+    }
+    let first = *field.as_bytes().first()?;
+    let block = 36i32.pow(3);
+    let base = match first {
+        b'A'..=b'Z' if !field.bytes().any(|c| c.is_ascii_lowercase()) => 10_000 - 10 * block,
+        b'a'..=b'z' if !field.bytes().any(|c| c.is_ascii_uppercase()) => 10_000 + 16 * block,
+        _ => return None,
+    };
+    i32::from_str_radix(field, 36)
+        .ok()
+        .map(|value| value + base)
+}
+
 fn slice_trim<'a>(line: &'a str, start: usize, end: usize) -> &'a str {
     if line.len() < end {
         ""
@@ -380,6 +404,7 @@ pub(crate) fn normalize_by_ca(protein: &mut Protein) {
     let mean_x = sum_x * inv;
     let mean_y = sum_y * inv;
     let mean_z = sum_z * inv;
+    protein.center_offset = [mean_x, mean_y, mean_z];
 
     center_coords(&mut protein.ca_x, mean_x);
     center_coords(&mut protein.ca_y, mean_y);

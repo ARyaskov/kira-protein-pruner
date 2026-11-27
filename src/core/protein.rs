@@ -25,11 +25,17 @@ pub struct Protein {
     /// large assemblies (4V6X with 192 chains, viral capsids, ribosomes…)
     /// do not alias as they did with the old `(idx % 26)` scheme.
     pub chain_id: Vec<u8>,
-    /// Author chain label per `chain_id`, indexed by that id: `label_asym_id`
+    /// Author chain label per `chain_id`, indexed by that id: `auth_asym_id`
     /// for mmCIF, the `chainID` column for PDB. This is the label PyMOL,
     /// ChimeraX, DSSP and SIFTS use, so it is what every report must show.
     /// Empty when the input carried no labels (synthetic test structures).
     pub chain_labels: Vec<String>,
+    /// mmCIF label_asym_id per internal chain id.
+    pub label_chains: Vec<String>,
+    /// mmCIF label_seq_id per retained residue.
+    pub label_seq: Vec<Option<i32>>,
+    /// Translation removed from the input atom coordinates during centering.
+    pub center_offset: [f32; 3],
     /// Author residue number (`auth_seq_id` / PDB `resSeq`) — the numbering
     /// used in the literature and in every external annotation. Kept so that
     /// a result can be joined back to the input file, and so that a gap in
@@ -83,6 +89,20 @@ impl Protein {
         }
     }
 
+    pub fn label_chain(&self, i: usize) -> Option<&str> {
+        self.label_chains
+            .get(usize::from(*self.chain_id.get(i)?))
+            .map(String::as_str)
+    }
+
+    pub fn label_seq(&self, i: usize) -> Option<i32> {
+        self.label_seq.get(i).copied().flatten()
+    }
+
+    pub fn original_position(&self, coordinates: [f32; 3]) -> [f32; 3] {
+        std::array::from_fn(|axis| coordinates[axis] + self.center_offset[axis])
+    }
+
     /// Author residue number of residue `i`. Falls back to the 1-based
     /// internal index for inputs that carried no numbering.
     #[inline]
@@ -117,8 +137,8 @@ impl Protein {
         format!("{}:{}", self.auth_chain(i), self.auth_residue(i))
     }
 
-    /// True when residues `i` and `i + 1` are consecutive in the author
-    /// numbering, i.e. the peptide bond between them is expected to exist.
+    /// Whether the peptide bond between residues `i` and `i + 1` is expected.
+    /// Prefer polymer positions where available and use author numbering otherwise.
     ///
     /// A `false` here means the deposition simply does not model the residues
     /// in between (a disordered loop), so the long CA–CA distance across the
@@ -131,13 +151,16 @@ impl Protein {
         if self.chain_id.get(i) != self.chain_id.get(i + 1) {
             return false;
         }
+        if let (Some(a), Some(b)) = (self.label_seq(i), self.label_seq(i + 1)) {
+            return a.checked_add(1) == Some(b);
+        }
         if self.res_seq.len() != self.n_res {
             // No numbering available: assume the file is contiguous, which
             // reproduces the behaviour from before numbering was kept.
             return true;
         }
         let (a, b) = (self.res_seq[i], self.res_seq[i + 1]);
-        if b == a + 1 {
+        if a.checked_add(1) == Some(b) {
             return true;
         }
         // Same number with a rising insertion code is still consecutive.
@@ -156,7 +179,7 @@ impl Protein {
     /// the whole protein, so the cost per candidate was O(N²) in the size of
     /// the *input* rather than of the segment: 135 s on the 80S ribosome.
     pub fn slice(&self, start: usize, len: usize) -> Protein {
-        let end = (start + len).min(self.n_res);
+        let end = start.saturating_add(len).min(self.n_res);
         let start = start.min(end);
         let take = |v: &Vec<f32>| -> Vec<f32> {
             if v.len() == self.n_res {
@@ -192,6 +215,9 @@ impl Protein {
             aa: take_u8(&self.aa),
             chain_id: take_u8(&self.chain_id),
             chain_labels: self.chain_labels.clone(),
+            label_chains: self.label_chains.clone(),
+            label_seq: self.label_seq.get(start..end).unwrap_or_default().to_vec(),
+            center_offset: self.center_offset,
             res_seq: if self.res_seq.len() == self.n_res {
                 self.res_seq[start..end].to_vec()
             } else {
@@ -229,7 +255,10 @@ impl Protein {
         ];
         for (name, v) in coords {
             if v.len() != n {
-                anyhow::bail!("protein invariant: {name} has {} entries for {n} residues", v.len());
+                anyhow::bail!(
+                    "protein invariant: {name} has {} entries for {n} residues",
+                    v.len()
+                );
             }
         }
         let per_res: [(&str, usize); 5] = [
@@ -244,13 +273,28 @@ impl Protein {
                 anyhow::bail!("protein invariant: {name} has {len} entries for {n} residues");
             }
         }
+        if !self.label_seq.is_empty() && self.label_seq.len() != n {
+            anyhow::bail!(
+                "protein invariant: label_seq has {} entries for {n} residues",
+                self.label_seq.len()
+            );
+        }
+        if !self.label_chains.is_empty() && self.label_chains.len() != self.chain_labels.len() {
+            anyhow::bail!("protein invariant: author and label chain tables differ in length");
+        }
         if let Some(p) = &self.plddt
             && p.len() != n
         {
-            anyhow::bail!("protein invariant: plddt has {} entries for {n} residues", p.len());
+            anyhow::bail!(
+                "protein invariant: plddt has {} entries for {n} residues",
+                p.len()
+            );
         }
         if !self.chain_labels.is_empty()
-            && let Some(&bad) = self.chain_id.iter().find(|&&c| c as usize >= self.chain_labels.len())
+            && let Some(&bad) = self
+                .chain_id
+                .iter()
+                .find(|&&c| c as usize >= self.chain_labels.len())
         {
             anyhow::bail!(
                 "protein invariant: chain id {bad} has no label ({} labels)",
@@ -325,11 +369,7 @@ impl Protein {
             let ay = self.ca_y[i];
             let az = self.ca_z[i];
 
-            let cb = virtual_cb(
-                [nx, ny, nz],
-                [ax, ay, az],
-                [cx, cy, cz],
-            );
+            let cb = virtual_cb([nx, ny, nz], [ax, ay, az], [cx, cy, cz]);
             self.cb_x[i] = cb[0];
             self.cb_y[i] = cb[1];
             self.cb_z[i] = cb[2];
@@ -366,7 +406,6 @@ fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
         a[0] * b[1] - a[1] * b[0],
     ]
 }
-
 
 #[cfg(test)]
 #[path = "protein_tests.rs"]

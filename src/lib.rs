@@ -5,7 +5,7 @@
 //! code in the crate.
 #![deny(unsafe_op_in_unsafe_fn)]
 
+#[cfg(feature = "cli")]
 pub mod cli;
 pub mod core;
 pub mod pipeline;
-

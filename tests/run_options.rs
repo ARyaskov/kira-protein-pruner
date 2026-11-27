@@ -1,3 +1,5 @@
+#![cfg(feature = "cli")]
+
 use kira_protein_pruner::core::{
     Backend, Pipeline, Stage0Parse, Stage1BadRegions, Stage1Geometry, Stage2Secondary,
 };
@@ -69,4 +71,32 @@ fn geometry_toml_values_survive_unset_flags() {
     assert!((geometry["vdw_scale"].as_f64().unwrap() - 0.8).abs() < 1e-6);
     assert_eq!(geometry["max_clashes"], 25);
     assert_eq!(geometry["enable_steric_clashes"], false);
+}
+
+#[test]
+fn repeated_cli_runs_apply_their_own_worker_count() {
+    use clap::Parser;
+    use kira_protein_pruner::cli::{RunArgs, cmd_run};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let report = tmp.path().join("report.json");
+    let input = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("1AKI.pdb");
+    for count in ["1", "2", "1"] {
+        let args = RunArgs::try_parse_from([
+            "run",
+            "-i",
+            input.to_str().unwrap(),
+            "--report",
+            report.to_str().unwrap(),
+            "--threads",
+            count,
+        ])
+        .unwrap();
+        cmd_run(args).unwrap();
+        let document: Value = serde_json::from_slice(&std::fs::read(&report).unwrap()).unwrap();
+        assert_eq!(
+            document["provenance"]["threads"],
+            count.parse::<usize>().unwrap()
+        );
+    }
 }

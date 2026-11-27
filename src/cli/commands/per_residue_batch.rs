@@ -21,13 +21,10 @@ use crate::core::load_structure;
 use crate::pipeline::per_residue::{self, centrality::CentralityOptions};
 
 pub fn cmd_per_residue_batch(args: PerResidueBatchArgs) -> Result<()> {
-    if args.workers > 0 {
-        rayon::ThreadPoolBuilder::new()
-            .num_threads(args.workers)
-            .build_global()
-            .ok();
-    }
+    super::workers::with_workers(args.workers, move || per_residue_batch(args))
+}
 
+fn per_residue_batch(args: PerResidueBatchArgs) -> Result<()> {
     let opts = CentralityOptions {
         betweenness_samples: if args.betweenness_samples > 0 {
             Some(args.betweenness_samples)

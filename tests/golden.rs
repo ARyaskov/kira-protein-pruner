@@ -1,3 +1,5 @@
+#![cfg(feature = "cli")]
+
 //! End-to-end tests through the built binary.
 //!
 //! * Golden reports: the full and short JSON reports of the three

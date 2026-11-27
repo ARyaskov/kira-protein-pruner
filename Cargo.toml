@@ -18,9 +18,9 @@ clap = { version = "4", features = ["derive"], optional = true }
 anyhow = { version = "1.0" }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
-tempfile = "3.13"
+tempfile = { version = "3.13", optional = true }
 same-file = { version = "1", optional = true }
-toml = "0.8"
+toml = { version = "0.8", optional = true }
 kira-mmcif = "0.3"
 rustc-hash = "2.1"
 regex = "1.11"
@@ -33,7 +33,7 @@ anyhow = "1.0"
 
 [features]
 default = ["cli"]
-cli = ["clap", "dep:same-file"]
+cli = ["dep:clap", "dep:same-file", "dep:tempfile", "dep:toml"]
 
 [[bin]]
 name = "kira-protein-pruner"
@@ -56,4 +56,5 @@ opt-level = 0
 debug = true
 
 [dev-dependencies]
+tempfile = "3.13"
 criterion = "0.5"

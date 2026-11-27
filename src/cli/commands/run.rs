@@ -20,6 +20,10 @@ use crate::pipeline::structure_confidence::StructureConfidenceConfig;
 use crate::pipeline::structure_topology::StructureTopologyConfig;
 
 pub fn cmd_run(args: RunArgs) -> Result<()> {
+    super::workers::with_workers(args.threads, move || run(args))
+}
+
+fn run(args: RunArgs) -> Result<()> {
     let file_cfg = if let Some(path) = args.config.as_ref() {
         crate::cli::PrunerConfig::load(path)?
     } else {
@@ -55,12 +59,7 @@ pub fn cmd_run(args: RunArgs) -> Result<()> {
                 .flatten()
             })),
     )?;
-    if args.threads > 0 {
-        rayon::ThreadPoolBuilder::new()
-            .num_threads(args.threads)
-            .build_global()
-            .ok();
-    }
+
     let backend = match args.backend {
         BackendArg::Scalar => Backend::Scalar,
         BackendArg::Simd => Backend::Simd,

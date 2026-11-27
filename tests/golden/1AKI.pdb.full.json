@@ -21,6 +21,9 @@
           "source": "auto",
           "uniform_fraction": 0.0
         },
+        "coordinate_scope": {
+          "kind": "as_provided"
+        },
         "hetatm_residues": 0,
         "missing_c": 0,
         "missing_n": 0,

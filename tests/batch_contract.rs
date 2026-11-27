@@ -60,7 +60,7 @@ fn jsonl_records_failures_in_order_and_joins_tsv_by_manifest_id() {
     std::fs::write(&manifest, concat!(
         "{\"id\":\"first\",\"path\":\"first.cif.gz\",\"confidence\":{\"plddt_json\":\"first.json\"}}\n",
         "{\"id\":\"broken\",\"path\":\"absent.cif.gz\"}\n",
-        "{\"id\":\"last\",\"path\":\"last.cif.gz\",\"confidence\":{\"plddt_json\":\"last.json\"}}\n"
+        "{\"id\":\"last\",\"path\":\"last.cif.gz\",\"assembly_id\":\"1\",\"confidence\":{\"plddt_json\":\"last.json\"}}\n"
     )).unwrap();
     let output = run(&[
         "run",
@@ -92,6 +92,15 @@ fn jsonl_records_failures_in_order_and_joins_tsv_by_manifest_id() {
             .contains("absent.cif.gz")
     );
     assert_eq!(records[2]["input_id"], "last");
+    assert_eq!(
+        records[0]["report"]["parse"]["coordinate_scope"]["kind"],
+        "as_provided"
+    );
+    assert_eq!(
+        records[2]["report"]["parse"]["coordinate_scope"]["kind"],
+        "biological_assembly"
+    );
+    assert_eq!(records[2]["report"]["parse"]["coordinate_scope"]["id"], "1");
     assert_eq!(
         records[2]["report"]["stage2_confidence"]["confidence"]["plddt"]["mean_plddt"],
         92.0

@@ -42,6 +42,12 @@ pub struct RunArgs {
 
     #[arg(
         long,
+        help = "Record the ID of a biological assembly supplied in pre-expanded coordinates"
+    )]
+    pub assembly_id: Option<String>,
+
+    #[arg(
+        long,
         default_value_t = 0,
         help = "Worker threads for the batch (0 = all cores)."
     )]

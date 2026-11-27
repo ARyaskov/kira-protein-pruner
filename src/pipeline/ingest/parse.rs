@@ -1,4 +1,4 @@
-use crate::core::input::load_structure_with_parser;
+use crate::core::input::{CoordinateScope, load_structure_with_parser};
 use crate::core::mmcif::{self, MmcifParser};
 use crate::pipeline::structure_confidence::import::{read_pae, read_plddt};
 use crate::pipeline::structure_confidence::modelcif::read_modelcif;
@@ -13,8 +13,14 @@ pub struct Stage0Parse {
     confidence_source: ConfidenceSource,
     mmcif_parser: Option<MmcifParser>,
     confidence: ConfidenceFiles,
-    input_confidence: Option<Vec<ConfidenceFiles>>,
+    input_metadata: Option<Vec<InputMetadata>>,
     report_all_failures: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub(crate) struct InputMetadata {
+    pub confidence: ConfidenceFiles,
+    pub coordinate_scope: CoordinateScope,
 }
 
 #[derive(Debug, Clone, Default, serde::Deserialize)]
@@ -37,7 +43,7 @@ impl Stage0Parse {
             confidence_source: ConfidenceSource::Auto,
             mmcif_parser: None,
             confidence: ConfidenceFiles::default(),
-            input_confidence: None,
+            input_metadata: None,
             report_all_failures: false,
         }
     }
@@ -49,7 +55,7 @@ impl Stage0Parse {
             confidence_source,
             mmcif_parser: None,
             confidence: ConfidenceFiles::default(),
-            input_confidence: None,
+            input_metadata: None,
             report_all_failures: false,
         }
     }
@@ -67,8 +73,8 @@ impl Stage0Parse {
         self.confidence.modelcif_metrics = metrics;
         self
     }
-    pub(crate) fn with_input_confidence(mut self, files: Vec<ConfidenceFiles>) -> Self {
-        self.input_confidence = Some(files);
+    pub(crate) fn with_input_metadata(mut self, metadata: Vec<InputMetadata>) -> Self {
+        self.input_metadata = Some(metadata);
         self
     }
 
@@ -93,10 +99,10 @@ impl Stage for Stage0Parse {
             inputs.len() == 1 || self.confidence.is_empty(),
             "explicit confidence files require a single input structure"
         );
-        let confidence_files = self.input_confidence.as_deref();
+        let metadata = self.input_metadata.as_deref();
         ensure!(
-            confidence_files.is_none_or(|files| files.len() == inputs.len()),
-            "input confidence list does not match input count"
+            metadata.is_none_or(|records| records.len() == inputs.len()),
+            "input metadata does not match input count"
         );
         let source = self.confidence_source;
         let parser = self.mmcif_parser.unwrap_or_else(mmcif::parser);
@@ -104,10 +110,14 @@ impl Stage for Stage0Parse {
             .par_iter()
             .enumerate()
             .map(|(idx, input)| {
-                let files = confidence_files.map_or(&self.confidence, |files| &files[idx]);
+                let record = metadata.map(|records| &records[idx]);
+                let files = record.map_or(&self.confidence, |record| &record.confidence);
                 match std::panic::catch_unwind(|| {
                     let (mut protein, mut stats) =
                         load_structure_with_parser(input, source, parser)?;
+                    if let Some(record) = record {
+                        stats.coordinate_scope = record.coordinate_scope.clone();
+                    }
                     let model = stats.model.unwrap_or(1);
                     let mut pae = None;
                     if let Some(path) = &files.modelcif_metrics {

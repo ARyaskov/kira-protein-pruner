@@ -176,12 +176,7 @@ pub fn cmd_run(args: RunArgs) -> Result<()> {
         Box::new(
             Stage0Parse::with_confidence_source(args.confidence_source)
                 .with_mmcif_parser(args.mmcif_parser)
-                .with_input_confidence(
-                    sources
-                        .iter()
-                        .map(|input| input.confidence.clone())
-                        .collect(),
-                )
+                .with_input_metadata(sources.iter().map(InputSource::metadata).collect())
                 .report_all_failures(args.jsonl),
         ),
         Box::new(Stage1Geometry::new(args.max_broken_bonds, backend)),

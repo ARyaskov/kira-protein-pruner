@@ -17,6 +17,7 @@ pub struct ParseStats {
     pub residues_total: usize,
     pub reader: Option<crate::core::input::StructureReader>,
     pub model: Option<i32>,
+    pub coordinate_scope: crate::core::input::CoordinateScope,
     pub residues_kept: usize,
     pub residues_dropped_missing_ca: usize,
     pub missing_n: usize,

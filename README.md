@@ -779,6 +779,15 @@ reader encounters alternate locations, the atom-site reader selects a
 single residue conformer using Cα occupancy. The full JSON records the
 reader used and the selected model number.
 
+### Coordinate scope
+
+By default the analysis uses the coordinates in the input file.
+For a pre-expanded biological assembly, set `--assembly-id ID` or add
+`"assembly_id":"ID"` to its manifest entry. Full reports expose
+`parse.coordinate_scope` so interface metrics can be interpreted in the
+correct context. Supply expanded coordinates from the data provider or a
+tool such as Gemmi when assembly operators need to be applied.
+
 ## Modified residues and HETATM
 
 A residue is kept by what its component is, not by which record type the

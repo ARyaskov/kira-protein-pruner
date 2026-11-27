@@ -7,7 +7,8 @@ use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 
 use crate::cli::args::RunArgs;
-use crate::pipeline::ingest::parse::ConfidenceFiles;
+use crate::core::input::CoordinateScope;
+use crate::pipeline::ingest::parse::{ConfidenceFiles, InputMetadata};
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -17,6 +18,22 @@ pub(super) struct InputSource {
     pub id: String,
     #[serde(default)]
     pub confidence: ConfidenceFiles,
+    #[serde(default)]
+    pub assembly_id: Option<String>,
+}
+
+impl InputSource {
+    pub fn metadata(&self) -> InputMetadata {
+        InputMetadata {
+            confidence: self.confidence.clone(),
+            coordinate_scope: self
+                .assembly_id
+                .clone()
+                .map_or(CoordinateScope::AsProvided, |id| {
+                    CoordinateScope::BiologicalAssembly { id }
+                }),
+        }
+    }
 }
 
 pub(super) fn collect_inputs(args: &RunArgs) -> Result<Vec<InputSource>> {
@@ -39,6 +56,7 @@ pub(super) fn collect_inputs(args: &RunArgs) -> Result<Vec<InputSource>> {
             path,
             id: String::new(),
             confidence: ConfidenceFiles::default(),
+            assembly_id: None,
         })
         .collect();
     if let Some(manifest) = &args.input_manifest {
@@ -77,6 +95,24 @@ pub(super) fn collect_inputs(args: &RunArgs) -> Result<Vec<InputSource>> {
         !inputs.is_empty(),
         "no inputs: supply --input, --input-list or --input-manifest"
     );
+
+    if let Some(id) = &args.assembly_id {
+        ensure!(
+            inputs.len() == 1,
+            "use per-input assembly IDs in --input-manifest for a batch"
+        );
+        inputs[0].assembly_id = Some(id.clone());
+    }
+    for input in &inputs {
+        ensure!(
+            input
+                .assembly_id
+                .as_deref()
+                .is_none_or(|id| !id.trim().is_empty()),
+            "empty assembly ID for {}",
+            input.path.display()
+        );
+    }
 
     let global = ConfidenceFiles {
         plddt_json: args.confidence_json.clone(),

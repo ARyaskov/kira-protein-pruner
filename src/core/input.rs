@@ -14,6 +14,16 @@ pub enum StructureReader {
     MmcifAtomSite,
 }
 
+/// Scope of the supplied coordinates, according to the input manifest.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum CoordinateScope {
+    #[default]
+    AsProvided,
+    /// A previously expanded biological assembly.
+    BiologicalAssembly { id: String },
+}
+
 pub fn load_structure<P: AsRef<Path>>(path: P) -> Result<(Protein, ParseStats)> {
     load_structure_with(path, ConfidenceSource::Auto)
 }

@@ -41,7 +41,7 @@ fn test_secondary_continuity_runs() {
     let mask = vec![0u8; protein.n_res];
     let cfg = StructureTopologyConfig::default();
     let report = compute_secondary_continuity(&protein, &mask, &cfg);
-    assert!(report.short_helix_segments >= 0);
+    assert!(report.short_helix_segments <= protein.n_res);
 }
 
 #[test]
@@ -59,7 +59,7 @@ fn test_contact_map_runs() {
     let mask = vec![0u8; protein.n_res];
     let cfg = StructureTopologyConfig::default();
     let report = compute_contact_map_sanity(&protein, &mask, &cfg);
-    assert!(report.total_contacts >= 0);
+    assert_eq!(report.total_contacts, 37);
 }
 
 #[test]
@@ -68,5 +68,7 @@ fn test_fold_integrity_runs() {
     let mask = vec![0u8; protein.n_res];
     let cfg = StructureTopologyConfig::default();
     let report = compute_fold_integrity(&protein, &mask, &cfg);
-    assert!(report.component_count >= 0);
+    // Sequential edges are excluded, so odd and even indices form separate components.
+    assert_eq!(report.component_count, 2);
+    assert_eq!(report.largest_component_fraction, 0.5);
 }

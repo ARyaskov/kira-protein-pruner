@@ -74,7 +74,8 @@ fn test_hbond_detects_pair() {
     let mask = vec![0u8; protein.n_res];
     let cfg = GeometryConfig::default();
     let report = compute_approx_hbonds(&protein, &mask, &cfg);
-    assert!(report.total_hbonds >= 0);
+    assert_eq!(report.total_hbonds, report.backbone_backbone);
+    assert!(report.total_hbonds <= 2 * report.donor_residues);
 }
 
 #[test]
@@ -83,5 +84,8 @@ fn test_unsatisfied_polar_basic() {
     let mask = vec![0u8; protein.n_res];
     let cfg = GeometryConfig::default();
     let report = compute_unsatisfied_polar(&protein, &mask, &cfg, None);
-    assert!(report.unsatisfied_buried_polar_count >= 0);
+    assert_eq!(
+        report.unsatisfied_buried_polar_count,
+        report.unsatisfied_nh + report.unsatisfied_co
+    );
 }

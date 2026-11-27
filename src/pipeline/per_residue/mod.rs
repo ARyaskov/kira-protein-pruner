@@ -58,8 +58,8 @@ pub mod centrality;
 pub mod mutation_risk;
 
 const AA_ONE_LETTER: [&str; 21] = [
-    "A", "C", "D", "E", "F", "G", "H", "I", "K", "L",
-    "M", "N", "P", "Q", "R", "S", "T", "V", "W", "Y", "X",
+    "A", "C", "D", "E", "F", "G", "H", "I", "K", "L", "M", "N", "P", "Q", "R", "S", "T", "V", "W",
+    "Y", "X",
 ];
 
 /// Hydrophobic set (Black & Mould top half): A, V, I, L, M, F, W, Y.
@@ -150,7 +150,11 @@ pub struct ResidueRow {
 
 /// Compute per-residue features for one protein.
 pub fn compute(protein_id: &str, protein: &Protein) -> Vec<ResidueRow> {
-    compute_with_options(protein_id, protein, &centrality::CentralityOptions::default())
+    compute_with_options(
+        protein_id,
+        protein,
+        &centrality::CentralityOptions::default(),
+    )
 }
 
 /// Variant of `compute` that accepts tunable centrality options (e.g.
@@ -160,12 +164,21 @@ pub fn compute_with_options(
     protein: &Protein,
     opts: &centrality::CentralityOptions,
 ) -> Vec<ResidueRow> {
+    compute_with_method(protein_id, protein, opts, secondary::ss_method())
+}
+
+pub(crate) fn compute_with_method(
+    protein_id: &str,
+    protein: &Protein,
+    opts: &centrality::CentralityOptions,
+    method: secondary::SsMethod,
+) -> Vec<ResidueRow> {
     let n = protein.n_res;
     let mut rows = Vec::with_capacity(n);
 
     let mask = vec![0u8; n];
     let plddt = protein.plddt_slice();
-    let ss = secondary::compute_secondary_labels(protein, &mask);
+    let ss = secondary::compute_secondary_labels_with(protein, &mask, method);
     let (phis, psis, omegas, rama_zones, rama_scores) =
         compute_backbone_dihedrals_and_rama(protein);
     let sap = compute_per_residue_sap(protein);
@@ -346,7 +359,6 @@ fn f32_or_nan(v: f32) -> String {
     }
 }
 
-
 fn ca_degree(protein: &Protein, radius: f32, exclude_short_range: bool) -> Vec<u32> {
     let n = protein.n_res;
     let r2 = radius * radius;
@@ -485,10 +497,18 @@ fn compute_backbone_dihedrals_and_rama(
         // measured across an unmodelled gap is noise and stays NaN.
         if protein.is_sequential(i) {
             if let Some(omega) = dihedral(
-                protein.ca_x[i], protein.ca_y[i], protein.ca_z[i],
-                protein.c_x[i], protein.c_y[i], protein.c_z[i],
-                protein.n_x[i + 1], protein.n_y[i + 1], protein.n_z[i + 1],
-                protein.ca_x[i + 1], protein.ca_y[i + 1], protein.ca_z[i + 1],
+                protein.ca_x[i],
+                protein.ca_y[i],
+                protein.ca_z[i],
+                protein.c_x[i],
+                protein.c_y[i],
+                protein.c_z[i],
+                protein.n_x[i + 1],
+                protein.n_y[i + 1],
+                protein.n_z[i + 1],
+                protein.ca_x[i + 1],
+                protein.ca_y[i + 1],
+                protein.ca_z[i + 1],
             ) {
                 omegas[i] = omega;
             }
@@ -500,18 +520,34 @@ fn compute_backbone_dihedrals_and_rama(
             continue;
         }
         if let Some(phi) = dihedral(
-            protein.c_x[i - 1], protein.c_y[i - 1], protein.c_z[i - 1],
-            protein.n_x[i], protein.n_y[i], protein.n_z[i],
-            protein.ca_x[i], protein.ca_y[i], protein.ca_z[i],
-            protein.c_x[i], protein.c_y[i], protein.c_z[i],
+            protein.c_x[i - 1],
+            protein.c_y[i - 1],
+            protein.c_z[i - 1],
+            protein.n_x[i],
+            protein.n_y[i],
+            protein.n_z[i],
+            protein.ca_x[i],
+            protein.ca_y[i],
+            protein.ca_z[i],
+            protein.c_x[i],
+            protein.c_y[i],
+            protein.c_z[i],
         ) {
             phis[i] = phi;
         }
         if let Some(psi) = dihedral(
-            protein.n_x[i], protein.n_y[i], protein.n_z[i],
-            protein.ca_x[i], protein.ca_y[i], protein.ca_z[i],
-            protein.c_x[i], protein.c_y[i], protein.c_z[i],
-            protein.n_x[i + 1], protein.n_y[i + 1], protein.n_z[i + 1],
+            protein.n_x[i],
+            protein.n_y[i],
+            protein.n_z[i],
+            protein.ca_x[i],
+            protein.ca_y[i],
+            protein.ca_z[i],
+            protein.c_x[i],
+            protein.c_y[i],
+            protein.c_z[i],
+            protein.n_x[i + 1],
+            protein.n_y[i + 1],
+            protein.n_z[i + 1],
         ) {
             psis[i] = psi;
         }
@@ -538,16 +574,21 @@ fn compute_per_residue_sap(protein: &Protein) -> Vec<f32> {
 /// `core::geom::dihedral`.
 #[inline]
 fn dihedral(
-    ax: f32, ay: f32, az: f32,
-    bx: f32, by: f32, bz: f32,
-    cx: f32, cy: f32, cz: f32,
-    dx: f32, dy: f32, dz: f32,
+    ax: f32,
+    ay: f32,
+    az: f32,
+    bx: f32,
+    by: f32,
+    bz: f32,
+    cx: f32,
+    cy: f32,
+    cz: f32,
+    dx: f32,
+    dy: f32,
+    dz: f32,
 ) -> Option<f32> {
     crate::core::geom::dihedral([ax, ay, az], [bx, by, bz], [cx, cy, cz], [dx, dy, dz])
 }
-
-
-
 
 #[cfg(test)]
 mod tests;

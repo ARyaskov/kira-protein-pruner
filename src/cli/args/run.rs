@@ -322,20 +322,20 @@ pub struct RunArgs {
     #[arg(long, default_value_t = true, help = "Enable geometry filters stage")]
     pub geom_enable: bool,
 
-    #[arg(long, default_value_t = true, help = "Enable steric clash filter")]
-    pub geom_steric: bool,
+    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true", help = "Enable steric clash filter")]
+    pub geom_steric: Option<bool>,
 
-    #[arg(long, default_value_t = true, help = "Enable backbone geometry filter")]
-    pub geom_backbone: bool,
+    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true", help = "Enable backbone geometry filter")]
+    pub geom_backbone: Option<bool>,
 
-    #[arg(long, default_value_t = true, help = "Enable packing density filter")]
-    pub geom_packing: bool,
+    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true", help = "Enable packing density filter")]
+    pub geom_packing: Option<bool>,
 
-    #[arg(long, default_value_t = true, help = "Enable unsatisfied polar filter")]
-    pub geom_unsat_polar: bool,
+    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true", help = "Enable unsatisfied polar filter")]
+    pub geom_unsat_polar: Option<bool>,
 
-    #[arg(long, default_value_t = true, help = "Enable approximate HBond filter")]
-    pub geom_hbonds: bool,
+    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true", help = "Enable approximate HBond filter")]
+    pub geom_hbonds: Option<bool>,
 
     #[arg(
         long,
@@ -491,20 +491,20 @@ pub struct RunArgs {
     #[arg(long, default_value_t = -0.25, help = "Energy weight: unsatisfied polar")]
     pub interface_energy_w_unsat: f32,
 
-    #[arg(long, default_value_t = 1.0, help = "Geometry VDW scale")]
-    pub geom_vdw_scale: f32,
+    #[arg(long, help = "Geometry VDW scale")]
+    pub geom_vdw_scale: Option<f32>,
 
-    #[arg(long, default_value_t = 25, help = "Max allowed steric clashes")]
-    pub geom_max_clashes: usize,
+    #[arg(long, help = "Max allowed steric clashes")]
+    pub geom_max_clashes: Option<usize>,
 
-    #[arg(long, default_value_t = 5, help = "Max allowed severe steric clashes")]
-    pub geom_max_severe_clashes: usize,
+    #[arg(long, help = "Max allowed severe steric clashes")]
+    pub geom_max_severe_clashes: Option<usize>,
 
-    #[arg(long, default_value_t = 0.05, help = "Backbone outlier fraction max")]
-    pub geom_backbone_outlier_max: f32,
+    #[arg(long, help = "Backbone outlier fraction max")]
+    pub geom_backbone_outlier_max: Option<f32>,
 
-    #[arg(long, default_value_t = 0.30, help = "Packing void fraction max")]
-    pub geom_void_fraction_max: f32,
+    #[arg(long, help = "Packing void fraction max")]
+    pub geom_void_fraction_max: Option<f32>,
 
     #[arg(
         long,
@@ -515,14 +515,13 @@ pub struct RunArgs {
 
     #[arg(
         long,
-        default_value_t = 0.35,
         help = "Reject when unsatisfied buried polar atoms exceed this fraction of \\
                 all buried backbone polar atoms (natives measure 0.22-0.29)"
     )]
-    pub geom_unsat_polar_fraction_max: f32,
+    pub geom_unsat_polar_fraction_max: Option<f32>,
 
-    #[arg(long, default_value_t = 5, help = "Minimum approximate HBonds")]
-    pub geom_min_hbonds: usize,
+    #[arg(long, help = "Minimum approximate HBonds")]
+    pub geom_min_hbonds: Option<usize>,
 
     #[arg(long, value_enum, help = "Design mode (scaffold|binder)")]
     pub design_mode: Option<DesignMode>,

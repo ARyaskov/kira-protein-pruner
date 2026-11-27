@@ -5,10 +5,12 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use crate::core::Protein;
+use crate::pipeline::secondary::{self, SsMethod};
 
 #[derive(Debug, Default)]
 pub struct Batch {
     pub proteins: Vec<Protein>,
+    pub ss_method: SsMethod,
     pub stage1_cache: Vec<crate::core::Stage1Cache>,
     pub bad_masks: Vec<Vec<u8>>,
     /// Per-protein cached CA-CA contact graph (intra-chain only).
@@ -41,6 +43,7 @@ impl Batch {
         idx: usize,
     ) -> &crate::pipeline::secondary::SecondaryAssignment {
         let n = self.proteins.len();
+        let method = self.ss_method;
         if self.secondary_assignment.len() != n {
             self.secondary_assignment.resize_with(n, || None);
         }
@@ -49,15 +52,19 @@ impl Batch {
             let masks = &self.bad_masks;
             let all: Vec<_> = (0..n)
                 .into_par_iter()
-                .map(|i| Some(crate::pipeline::secondary::assign_secondary(&proteins[i], &masks[i])))
+                .map(|i| {
+                    Some(secondary::assign_secondary_with(
+                        &proteins[i],
+                        &masks[i],
+                        method,
+                    ))
+                })
                 .collect();
             self.secondary_assignment = all;
         }
         if self.secondary_assignment[idx].is_none() {
-            let assignment = crate::pipeline::secondary::assign_secondary(
-                &self.proteins[idx],
-                &self.bad_masks[idx],
-            );
+            let assignment =
+                secondary::assign_secondary_with(&self.proteins[idx], &self.bad_masks[idx], method);
             self.secondary_assignment[idx] = Some(assignment);
         }
         self.secondary_assignment[idx]
@@ -83,13 +90,20 @@ impl Batch {
         if self.contact_graph_chain_cutoff.len() != n {
             self.contact_graph_chain_cutoff = vec![0.0; n];
         }
-        if n > 1 && self.bad_masks.len() == n && self.contact_graph_chain.iter().all(|g| g.is_none()) {
+        if n > 1
+            && self.bad_masks.len() == n
+            && self.contact_graph_chain.iter().all(|g| g.is_none())
+        {
             let proteins = &self.proteins;
             let masks = &self.bad_masks;
             let all: Vec<_> = (0..n)
                 .into_par_iter()
                 .map(|i| {
-                    Some(crate::core::contact_graph::build_contact_graph(&proteins[i], &masks[i], cutoff))
+                    Some(crate::core::contact_graph::build_contact_graph(
+                        &proteins[i],
+                        &masks[i],
+                        cutoff,
+                    ))
                 })
                 .collect();
             self.contact_graph_chain = all;
@@ -100,12 +114,14 @@ impl Batch {
             Some(_) => (self.contact_graph_chain_cutoff[idx] - cutoff).abs() > 1e-3,
         };
         if needs_rebuild {
-            self.contact_graph_chain[idx] = Some(
-                crate::core::contact_graph::build_contact_graph(protein, mask, cutoff),
-            );
+            self.contact_graph_chain[idx] = Some(crate::core::contact_graph::build_contact_graph(
+                protein, mask, cutoff,
+            ));
             self.contact_graph_chain_cutoff[idx] = cutoff;
         }
-        self.contact_graph_chain[idx].as_ref().expect("just populated")
+        self.contact_graph_chain[idx]
+            .as_ref()
+            .expect("just populated")
     }
 }
 
@@ -167,15 +183,27 @@ pub trait Stage {
 
 pub struct Pipeline {
     stages: Vec<Box<dyn Stage>>,
+    ss_method: Option<SsMethod>,
 }
 
 impl Pipeline {
     pub fn new(stages: Vec<Box<dyn Stage>>) -> Self {
-        Self { stages }
+        Self {
+            stages,
+            ss_method: None,
+        }
+    }
+
+    pub fn with_ss_method(mut self, method: SsMethod) -> Self {
+        self.ss_method = Some(method);
+        self
     }
 
     pub fn run(&self, inputs: &[PathBuf]) -> Result<(Batch, RunReport)> {
-        let mut batch = Batch::new();
+        let mut batch = Batch {
+            ss_method: self.ss_method.unwrap_or_else(secondary::ss_method),
+            ..Batch::default()
+        };
         let mut report = RunReport::default();
         let emit_stats = crate::core::stats::enabled();
         for stage in &self.stages {

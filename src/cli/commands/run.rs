@@ -24,11 +24,6 @@ pub fn cmd_run(args: RunArgs) -> Result<()> {
         crate::cli::PrunerConfig::default()
     };
 
-    // Fix the secondary-structure method before any stage runs; every
-    // consumer reads it from the same place and the report records it.
-    crate::pipeline::secondary::set_ss_method(args.ss_method);
-    crate::core::mmcif::set_parser(args.mmcif_parser);
-
     let inputs = collect_inputs(&args)?;
     if args.threads > 0 {
         rayon::ThreadPoolBuilder::new()
@@ -58,22 +53,32 @@ pub fn cmd_run(args: RunArgs) -> Result<()> {
     };
     let geom_cfg = if args.geom_enable {
         let mut cfg = file_cfg.geometry.clone();
-        cfg.enable_steric_clashes = args.geom_steric;
-        cfg.enable_backbone_geometry = args.geom_backbone;
-        cfg.enable_packing_density = args.geom_packing;
-        cfg.enable_unsatisfied_polar = args.geom_unsat_polar;
-        cfg.enable_approx_hbonds = args.geom_hbonds;
-        cfg.vdw_scale = args.geom_vdw_scale;
-        cfg.max_clashes = args.geom_max_clashes;
-        cfg.max_severe_clashes = args.geom_max_severe_clashes;
-        cfg.backbone_outlier_fraction_max = args.geom_backbone_outlier_max;
-        cfg.packing_void_fraction_max = args.geom_void_fraction_max;
+        cfg.enable_steric_clashes = args.geom_steric.unwrap_or(cfg.enable_steric_clashes);
+        cfg.enable_backbone_geometry = args.geom_backbone.unwrap_or(cfg.enable_backbone_geometry);
+        cfg.enable_packing_density = args.geom_packing.unwrap_or(cfg.enable_packing_density);
+        cfg.enable_unsatisfied_polar = args
+            .geom_unsat_polar
+            .unwrap_or(cfg.enable_unsatisfied_polar);
+        cfg.enable_approx_hbonds = args.geom_hbonds.unwrap_or(cfg.enable_approx_hbonds);
+        cfg.vdw_scale = args.geom_vdw_scale.unwrap_or(cfg.vdw_scale);
+        cfg.max_clashes = args.geom_max_clashes.unwrap_or(cfg.max_clashes);
+        cfg.max_severe_clashes = args
+            .geom_max_severe_clashes
+            .unwrap_or(cfg.max_severe_clashes);
+        cfg.backbone_outlier_fraction_max = args
+            .geom_backbone_outlier_max
+            .unwrap_or(cfg.backbone_outlier_fraction_max);
+        cfg.packing_void_fraction_max = args
+            .geom_void_fraction_max
+            .unwrap_or(cfg.packing_void_fraction_max);
         // The flag only overrides when given; otherwise the config file (or
         // the built-in default of "no absolute cap") applies.
         if args.geom_unsat_polar_max.is_some() {
             cfg.unsatisfied_polar_max = args.geom_unsat_polar_max;
         }
-        cfg.unsatisfied_polar_fraction_max = args.geom_unsat_polar_fraction_max;
+        cfg.unsatisfied_polar_fraction_max = args
+            .geom_unsat_polar_fraction_max
+            .unwrap_or(cfg.unsatisfied_polar_fraction_max);
         // Design-liability filters describe a design, not a structure: a
         // natural enzyme legitimately has long terminal tails and
         // hydrophobic stretches. Enable them only when the caller says what
@@ -87,7 +92,7 @@ pub fn cmd_run(args: RunArgs) -> Result<()> {
             cfg.binder.enable = enable;
             cfg.binder_risk.enable = enable;
         }
-        cfg.min_hbonds = args.geom_min_hbonds;
+        cfg.min_hbonds = args.geom_min_hbonds.unwrap_or(cfg.min_hbonds);
         if args.fragility_enable {
             cfg.topo_fragility.enable = true;
             cfg.topo_fragility.replicas = args.fragility_replicas;
@@ -164,7 +169,10 @@ pub fn cmd_run(args: RunArgs) -> Result<()> {
     };
 
     let mut stages: Vec<Box<dyn crate::core::Stage>> = vec![
-        Box::new(Stage0Parse::with_confidence_source(args.confidence_source)),
+        Box::new(
+            Stage0Parse::with_confidence_source(args.confidence_source)
+                .with_mmcif_parser(args.mmcif_parser),
+        ),
         Box::new(Stage1Geometry::new(args.max_broken_bonds, backend)),
         Box::new(Stage1BadRegions::new(args.bad_expand, args.bad_max_region)),
     ];
@@ -285,11 +293,11 @@ pub fn cmd_run(args: RunArgs) -> Result<()> {
         });
         stages.push(Box::new(Stage4Recommendation::new(mode)));
     }
+    let pipeline = Pipeline::new(stages).with_ss_method(args.ss_method);
     if args.short {
         // The short report owns stdout; timing lines stay off whatever the
         // environment says.
         crate::core::stats::set_enabled(false);
-        let pipeline = Pipeline::new(stages);
         let (batch, mut report) = pipeline.run(&inputs)?;
         report.provenance = Some(provenance(&args, &report, geom_cfg.as_ref()));
         emit_per_residue_if_requested(&args, &batch, &report)?;
@@ -310,7 +318,6 @@ pub fn cmd_run(args: RunArgs) -> Result<()> {
         return Ok(());
     }
 
-    let pipeline = Pipeline::new(stages);
     let (batch, mut report) = pipeline.run(&inputs)?;
     report.provenance = Some(provenance(&args, &report, geom_cfg.as_ref()));
     emit_per_residue_if_requested(&args, &batch, &report)?;
@@ -352,7 +359,8 @@ fn emit_per_residue_if_requested(
             .and_then(|s| s.to_str())
             .unwrap_or("protein")
             .to_string();
-        let rows = per_residue::compute(&pid, protein);
+        let rows =
+            per_residue::compute_with_method(&pid, protein, &Default::default(), batch.ss_method);
         all_rows.extend(rows);
     }
     per_residue::write_tsv(tsv_path, &all_rows, true)?;
@@ -398,8 +406,8 @@ fn provenance(
             .iter()
             .map(|e| InputProvenance::of(std::path::Path::new(&e.input)))
             .collect(),
-        ss_method: crate::pipeline::secondary::ss_method(),
-        mmcif_parser: crate::core::mmcif::parser(),
+        ss_method: args.ss_method,
+        mmcif_parser: args.mmcif_parser,
         simd_enabled: crate::core::simd::cpu_features::simd_enabled(),
         threads: rayon::current_num_threads(),
         args: serde_json::to_value(args).unwrap_or(serde_json::Value::Null),

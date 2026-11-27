@@ -88,6 +88,17 @@ pub fn run_generative_output_sanity(
     geometry_report: Option<&GeometryReport>,
     cfg: &GenerativeSanityConfig,
 ) -> GenerativeSanityReport {
+    run_with_secondary_labels(protein, mask, constraints, geometry_report, cfg, None)
+}
+
+pub(crate) fn run_with_secondary_labels(
+    protein: &Protein,
+    mask: &[u8],
+    constraints: Option<&DesignConstraints>,
+    geometry_report: Option<&GeometryReport>,
+    cfg: &GenerativeSanityConfig,
+    secondary_labels: Option<&[u8]>,
+) -> GenerativeSanityReport {
     let mut report = GenerativeSanityReport::default();
     let mut passes = true;
     let mut reject_reasons = Vec::new();
@@ -113,13 +124,10 @@ pub fn run_generative_output_sanity(
     report.hydrophobic_patches = Some(patches);
 
     if let Some(constraints) = constraints {
-        // Only reached with `--generative-constraints-json`; the labels are
-        // recomputed here rather than threaded from the batch cache, since
-        // this branch is off the default path.
         let secondary = secondary_structure_consistency::compute_secondary_structure_consistency(
             protein,
             mask,
-            None,
+            secondary_labels,
             constraints,
             cfg,
         );

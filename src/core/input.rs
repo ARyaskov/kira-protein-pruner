@@ -14,6 +14,14 @@ pub fn load_structure_with<P: AsRef<Path>>(
     path: P,
     source: ConfidenceSource,
 ) -> Result<(Protein, ParseStats)> {
+    load_structure_with_parser(path, source, crate::core::mmcif::parser())
+}
+
+pub fn load_structure_with_parser<P: AsRef<Path>>(
+    path: P,
+    source: ConfidenceSource,
+    parser: crate::core::mmcif::MmcifParser,
+) -> Result<(Protein, ParseStats)> {
     let path = path.as_ref();
     match path
         .extension()
@@ -21,7 +29,9 @@ pub fn load_structure_with<P: AsRef<Path>>(
         .map(|ext| ext.to_ascii_lowercase())
         .as_deref()
     {
-        Some("cif") | Some("mmcif") => crate::core::mmcif::load_mmcif_with(path, source),
+        Some("cif") | Some("mmcif") => {
+            crate::core::mmcif::load_mmcif_with_parser(path, source, parser)
+        }
         _ => crate::core::pdb::load_pdb_with(path, source),
     }
 }

@@ -7,8 +7,7 @@ use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
 
 use crate::core::confidence::{
-    BColumnProbe, ConfidenceSource, ProbeAccumulator, line_names_experiment,
-    line_names_predictor,
+    BColumnProbe, ConfidenceSource, ProbeAccumulator, line_names_experiment, line_names_predictor,
 };
 use crate::core::pdb::apply_b_column_verdict;
 use crate::core::{ParseStats, Protein};
@@ -74,28 +73,42 @@ pub fn load_mmcif_with<P: AsRef<Path>>(
     path: P,
     source: ConfidenceSource,
 ) -> Result<(Protein, ParseStats)> {
-    let path = path.as_ref();
-    match parser() {
+    load_mmcif_with_parser(path.as_ref(), source, parser())
+}
+
+pub(crate) fn load_mmcif_with_parser(
+    path: &Path,
+    source: ConfidenceSource,
+    selected_parser: MmcifParser,
+) -> Result<(Protein, ParseStats)> {
+    match selected_parser {
         MmcifParser::AtomSite => return load_mmcif_atom_site(path, source),
         MmcifParser::Full => {}
         MmcifParser::Auto => {}
     }
     let structure = match read_structure(path) {
         Ok(structure) => structure,
-        Err(err @ (MmCifError::Parse(_) | MmCifError::InvalidChainId(_) | MmCifError::MissingField(_)))
-            if parser() == MmcifParser::Auto =>
-        {
+        Err(
+            err @ (MmCifError::Parse(_)
+            | MmCifError::InvalidChainId(_)
+            | MmCifError::MissingField(_)),
+        ) if selected_parser == MmcifParser::Auto => {
             // The full reader could not take the file; the `_atom_site`
             // reader works from the bytes in memory and needs nothing
             // outside that loop.
             if crate::core::stats::enabled() {
                 eprintln!("mmcif: full reader failed ({err}), using the atom-site reader");
             }
-            return load_mmcif_atom_site(path, source)
-                .with_context(|| format!("read mmCIF {} (atom-site reader after: {err})", path.display()));
+            return load_mmcif_atom_site(path, source).with_context(|| {
+                format!(
+                    "read mmCIF {} (atom-site reader after: {err})",
+                    path.display()
+                )
+            });
         }
         Err(err) => {
-            return Err(anyhow::Error::from(err)).with_context(|| format!("read mmCIF {}", path.display()));
+            return Err(anyhow::Error::from(err))
+                .with_context(|| format!("read mmCIF {}", path.display()));
         }
     };
     let model = structure.models.first().context("mmCIF missing model")?;

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use crate::core::{Batch, RunReport, Stage};
 use crate::pipeline::generative_output_sanity::{
-    DesignConstraints, GenerativeSanityConfig, GenerativeSanityReport, run_generative_output_sanity,
+    DesignConstraints, GenerativeSanityConfig, GenerativeSanityReport, run_with_secondary_labels,
 };
 
 #[derive(Debug, Serialize, Clone)]
@@ -54,18 +54,27 @@ impl Stage for Stage2GenerativeSanity {
         };
 
         for idx in 0..batch.proteins.len() {
+            if constraints.is_some() {
+                batch.ensure_secondary(idx);
+            }
+            let labels = batch
+                .secondary_assignment
+                .get(idx)
+                .and_then(Option::as_ref)
+                .map(|assignment| assignment.labels.as_slice());
             let protein = &batch.proteins[idx];
             let mask = &batch.bad_masks[idx];
             let geom = report.entries[idx]
                 .stage1_geom
                 .as_ref()
                 .map(|g| &g.geometry);
-            let sanity = run_generative_output_sanity(
+            let sanity = run_with_secondary_labels(
                 protein,
                 mask,
                 constraints.as_ref(),
                 geom,
                 &self.config,
+                labels,
             );
             let entry = &mut report.entries[idx];
             entry.stage2_generative = Some(Stage2GenerativeSanityStats {

@@ -84,10 +84,12 @@ impl Stage for Stage2Secondary {
 
         for idx in 0..batch.proteins.len() {
             // Assign once into the batch cache; later stages reuse it.
-            let labels = batch.ensure_secondary(idx).labels.clone();
+            let assignment = batch.ensure_secondary(idx);
+            let method = assignment.method;
+            let labels = assignment.labels.clone();
             let protein = &batch.proteins[idx];
             let mask = &batch.bad_masks[idx];
-            let (stats, reject_reason) = compute_secondary_stats_with_given_labels(
+            let (mut stats, reject_reason) = compute_secondary_stats_with_given_labels(
                 protein,
                 mask,
                 &labels,
@@ -97,6 +99,9 @@ impl Stage for Stage2Secondary {
                 self.min_hlh,
                 self.long_loop_min_len,
             )?;
+            if stats.ss_method != "none" {
+                stats.ss_method = method.as_str();
+            }
             let entry = &mut report.entries[idx];
             entry.stage2_5 = Some(stats);
             if batch.secondary_labels.len() != batch.proteins.len() {
@@ -454,7 +459,15 @@ fn backbone_completeness(protein: &crate::core::Protein, mask: &[u8]) -> f32 {
 /// The method that [`compute_secondary_labels`] will actually use for this
 /// input, after resolving `Auto`.
 pub fn resolve_ss_method(protein: &crate::core::Protein, mask: &[u8]) -> SsMethod {
-    match ss_method() {
+    resolve_ss_method_with(protein, mask, ss_method())
+}
+
+fn resolve_ss_method_with(
+    protein: &crate::core::Protein,
+    mask: &[u8],
+    method: SsMethod,
+) -> SsMethod {
+    match method {
         SsMethod::Auto => {
             if backbone_completeness(protein, mask) >= 0.9 {
                 SsMethod::Dssp
@@ -493,7 +506,15 @@ pub struct SecondaryAssignment {
 }
 
 pub fn assign_secondary(protein: &crate::core::Protein, mask: &[u8]) -> SecondaryAssignment {
-    let method = resolve_ss_method(protein, mask);
+    assign_secondary_with(protein, mask, ss_method())
+}
+
+pub(crate) fn assign_secondary_with(
+    protein: &crate::core::Protein,
+    mask: &[u8],
+    method: SsMethod,
+) -> SecondaryAssignment {
+    let method = resolve_ss_method_with(protein, mask, method);
     match method {
         SsMethod::Dssp => {
             let codes = dssp::compute_dssp_codes(protein, mask);
@@ -513,7 +534,15 @@ pub fn assign_secondary(protein: &crate::core::Protein, mask: &[u8]) -> Secondar
 }
 
 pub(crate) fn compute_secondary_labels(protein: &crate::core::Protein, mask: &[u8]) -> Vec<u8> {
-    match resolve_ss_method(protein, mask) {
+    compute_secondary_labels_with(protein, mask, ss_method())
+}
+
+pub(crate) fn compute_secondary_labels_with(
+    protein: &crate::core::Protein,
+    mask: &[u8],
+    method: SsMethod,
+) -> Vec<u8> {
+    match resolve_ss_method_with(protein, mask, method) {
         SsMethod::Dssp => dssp::compute_dssp_labels(protein, mask),
         SsMethod::CaHeuristic | SsMethod::Auto => ca_heuristic_labels(protein, mask),
     }

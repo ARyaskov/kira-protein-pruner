@@ -1,26 +1,36 @@
+use crate::core::input::load_structure_with_parser;
+use crate::core::mmcif::{self, MmcifParser};
 use anyhow::Result;
 use rayon::prelude::*;
 use std::path::PathBuf;
 
-use crate::core::{
-    Batch, ConfidenceSource, FailedInput, RunEntry, RunReport, Stage, load_structure_with,
-};
+use crate::core::{Batch, ConfidenceSource, FailedInput, RunEntry, RunReport, Stage};
 
 pub struct Stage0Parse {
     confidence_source: ConfidenceSource,
+    mmcif_parser: Option<MmcifParser>,
 }
 
 impl Stage0Parse {
     pub fn new() -> Self {
         Self {
             confidence_source: ConfidenceSource::Auto,
+            mmcif_parser: None,
         }
     }
 
     /// Sets how the temperature-factor column is interpreted for every input
     /// of this run (see `core::confidence`).
     pub fn with_confidence_source(confidence_source: ConfidenceSource) -> Self {
-        Self { confidence_source }
+        Self {
+            confidence_source,
+            mmcif_parser: None,
+        }
+    }
+
+    pub fn with_mmcif_parser(mut self, parser: MmcifParser) -> Self {
+        self.mmcif_parser = Some(parser);
+        self
     }
 }
 
@@ -36,10 +46,12 @@ impl Stage for Stage0Parse {
         // With one input the failure is still an error, so a single bad
         // file cannot produce an empty but successful report.
         let source = self.confidence_source;
+        let parser = self.mmcif_parser.unwrap_or_else(mmcif::parser);
         let parsed: Vec<Result<_, String>> = inputs
             .par_iter()
             .map(|path| {
-                match std::panic::catch_unwind(|| load_structure_with(path, source)) {
+                match std::panic::catch_unwind(|| load_structure_with_parser(path, source, parser))
+                {
                     Ok(Ok(loaded)) => Ok(loaded),
                     Ok(Err(err)) => Err(format!("{err:#}")),
                     Err(payload) => Err(format!("parser panicked: {}", panic_message(&payload))),

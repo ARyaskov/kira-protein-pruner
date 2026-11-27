@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -130,32 +130,48 @@ pub(super) fn collect_inputs(args: &RunArgs) -> Result<Vec<InputSource>> {
         files.modelcif_metrics = global.modelcif_metrics.or(files.modelcif_metrics.take());
     }
 
-    let mut ids = HashSet::with_capacity(inputs.len());
+    let mut ids = InputIds::default();
     for input in inputs.iter().filter(|input| !input.id.is_empty()) {
         ensure!(
             !input.id.contains(['\t', '\n', '\r']),
             "input ID contains a tab or newline"
         );
         ensure!(
-            ids.insert(input.id.clone()),
+            ids.used.insert(input.id.clone()),
             "duplicate input ID {}",
             input.id
         );
     }
     for input in inputs.iter_mut().filter(|input| input.id.is_empty()) {
-        let base = path_id(&input.path);
-        let mut suffix = 2;
-        let mut id = base.clone();
-        while !ids.insert(id.clone()) {
-            id = format!("{base}#{suffix}");
-            suffix += 1;
-        }
-        input.id = id;
+        input.id = ids.assign(&input.path);
     }
     Ok(inputs)
 }
 
-pub(super) fn path_id(path: &Path) -> String {
+#[derive(Default)]
+pub(super) struct InputIds {
+    used: HashSet<String>,
+    next_suffix: HashMap<String, usize>,
+}
+
+impl InputIds {
+    pub(super) fn assign(&mut self, path: &Path) -> String {
+        let base = path_id(path);
+        if self.used.insert(base.clone()) {
+            return base;
+        }
+        let suffix = self.next_suffix.entry(base.clone()).or_insert(2);
+        loop {
+            let id = format!("{base}#{suffix}");
+            *suffix += 1;
+            if self.used.insert(id.clone()) {
+                return id;
+            }
+        }
+    }
+}
+
+fn path_id(path: &Path) -> String {
     path.to_string_lossy()
         .replace('%', "%25")
         .replace('\t', "%09")

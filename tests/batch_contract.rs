@@ -239,3 +239,42 @@ fn failed_batch_preserves_existing_output() {
     assert!(!output.status.success());
     assert_eq!(std::fs::read_to_string(&tsv).unwrap(), "existing");
 }
+
+#[test]
+fn repeated_inputs_share_occurrence_ids_across_commands() {
+    let tmp = tempfile::tempdir().unwrap();
+    let structure = tmp.path().join("input.cif");
+    let list = tmp.path().join("inputs.txt");
+    let batch_tsv = tmp.path().join("batch.tsv");
+    std::fs::write(&structure, ATOM_SITE).unwrap();
+    std::fs::write(&list, format!("{0}\n{0}\n", structure.display())).unwrap();
+    let list = list.to_str().unwrap();
+    let output = run(&["run", "--jsonl", "--input-list", list]);
+    assert_success(&output);
+    let ids: Vec<String> = String::from_utf8(output.stdout)
+        .unwrap()
+        .lines()
+        .map(|row| {
+            serde_json::from_str::<Value>(row).unwrap()["input_id"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        })
+        .collect();
+    assert_ne!(ids[0], ids[1]);
+    let output = run(&[
+        "per-residue-batch",
+        "--input-list",
+        list,
+        "--output-tsv",
+        batch_tsv.to_str().unwrap(),
+    ]);
+    assert_success(&output);
+    let tsv = std::fs::read_to_string(batch_tsv).unwrap();
+    let actual: Vec<_> = tsv
+        .lines()
+        .skip(1)
+        .map(|line| line.rsplit('\t').next().unwrap())
+        .collect();
+    assert_eq!(actual, [&ids[0], &ids[0], &ids[1], &ids[1]]);
+}

@@ -62,6 +62,7 @@ pub fn cmd_per_residue_batch(args: PerResidueBatchArgs) -> Result<()> {
     super::output::write_atomic(&args.output_tsv, |mut out| {
         per_residue::write_tsv_header(&mut out, true)?;
 
+        let mut input_ids = super::run_inputs::InputIds::default();
         let mut done = 0;
         let mut ok = 0;
         let mut errors = 0;
@@ -73,10 +74,10 @@ pub fn cmd_per_residue_batch(args: PerResidueBatchArgs) -> Result<()> {
                 .map(|path| process_one(path, &opts, args.max_input_bytes))
                 .collect();
             for (path, result) in paths.iter().zip(results) {
+                let id = input_ids.assign(path);
                 done += 1;
                 match result {
                     Ok(rows) => {
-                        let id = super::run_inputs::path_id(path);
                         per_residue::write_tsv_rows(&mut out, &rows, Some(&id))?;
                         total_rows += rows.len();
                         ok += 1;

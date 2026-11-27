@@ -175,8 +175,7 @@ impl Stage for Stage0Parse {
                     continue;
                 }
             };
-            batch.proteins.push(protein);
-            batch.pae.push(pae);
+            batch.push(protein).pae = pae;
             report
                 .input_order
                 .push(InputOutcome::Entry(report.entries.len()));
@@ -212,14 +211,8 @@ impl Stage for Stage0Parse {
                 reject_reason: None,
             });
         }
-        if batch.proteins.is_empty() && !self.report_all_failures {
+        if batch.is_empty() && !self.report_all_failures {
             anyhow::bail!("no input could be parsed");
-        }
-        if batch.contact_graph_chain.len() != batch.proteins.len() {
-            batch.contact_graph_chain = vec![None; batch.proteins.len()];
-        }
-        if batch.secondary_labels.len() != batch.proteins.len() {
-            batch.secondary_labels = vec![None; batch.proteins.len()];
         }
         Ok(())
     }

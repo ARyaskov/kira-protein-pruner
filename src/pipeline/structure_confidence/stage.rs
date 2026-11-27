@@ -40,54 +40,46 @@ impl Stage for Stage2StructureConfidence {
     }
 
     fn run(&self, _inputs: &[PathBuf], batch: &mut Batch, report: &mut RunReport) -> Result<()> {
-        if report.entries.len() != batch.proteins.len() {
-            return Err(anyhow!(
-                "report entries ({}) do not match proteins ({})",
-                report.entries.len(),
-                batch.proteins.len()
-            ));
-        }
-        if batch.bad_masks.len() != batch.proteins.len() {
-            return Err(anyhow!("missing bad-region masks"));
-        }
+        batch.check_entries(report)?;
+        batch.require_masks()?;
 
-        if (self.confidence_json.is_some() || self.pae_json.is_some()) && batch.proteins.len() > 1 {
+        if (self.confidence_json.is_some() || self.pae_json.is_some()) && batch.len() > 1 {
             return Err(anyhow!(
                 "explicit confidence files require a single input structure"
             ));
         }
 
-        for idx in 0..batch.proteins.len() {
-            let protein = &mut batch.proteins[idx];
+        for (item, entry) in batch.items.iter_mut().zip(&mut report.entries) {
             if let Some(path) = &self.confidence_json {
-                protein.plddt = Some(
+                item.protein.plddt = Some(
                     read_plddt(
                         path,
-                        protein,
-                        Path::new(&report.entries[idx].input),
-                        report.entries[idx].parse.model.unwrap_or(1),
+                        item.protein(),
+                        Path::new(&entry.input),
+                        entry.parse.model.unwrap_or(1),
                     )
                     .with_context(|| format!("read pLDDT {}", path.display()))?,
                 );
             }
-            let mask = &batch.bad_masks[idx];
-            let geom = report.entries[idx]
-                .stage1_geom
-                .as_ref()
-                .map(|g| &g.geometry);
+            let geom = entry.stage1_geom.as_ref().map(|g| &g.geometry);
             let pae = match &self.pae_json {
                 Some(path) => Some(
-                    read_pae(path, protein)
+                    read_pae(path, item.protein())
                         .with_context(|| format!("read PAE {}", path.display()))?,
                 ),
-                None => batch.pae.get_mut(idx).and_then(Option::take),
+                None => item.pae.take(),
             };
             let inputs = StructureConfidenceInputs { plddt: None, pae };
 
-            let confidence =
-                run_structure_confidence_stage(protein, mask, geom, None, &inputs, &self.config);
+            let confidence = run_structure_confidence_stage(
+                item.protein(),
+                item.mask(),
+                geom,
+                None,
+                &inputs,
+                &self.config,
+            );
 
-            let entry = &mut report.entries[idx];
             entry.stage2_confidence = Some(Stage2StructureConfidenceStats {
                 confidence: confidence.clone(),
             });

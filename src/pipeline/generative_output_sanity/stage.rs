@@ -1,4 +1,4 @@
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Context, Result};
 use serde::Serialize;
 use std::fs::File;
 use std::io::Read;
@@ -34,16 +34,8 @@ impl Stage for Stage2GenerativeSanity {
     }
 
     fn run(&self, _inputs: &[PathBuf], batch: &mut Batch, report: &mut RunReport) -> Result<()> {
-        if report.entries.len() != batch.proteins.len() {
-            return Err(anyhow!(
-                "report entries ({}) do not match proteins ({})",
-                report.entries.len(),
-                batch.proteins.len()
-            ));
-        }
-        if batch.bad_masks.len() != batch.proteins.len() {
-            return Err(anyhow!("missing bad-region masks"));
-        }
+        batch.check_entries(report)?;
+        batch.require_masks()?;
 
         let constraints = match &self.constraints_path {
             Some(path) => Some(
@@ -53,30 +45,22 @@ impl Stage for Stage2GenerativeSanity {
             None => None,
         };
 
-        for idx in 0..batch.proteins.len() {
-            if constraints.is_some() {
-                batch.ensure_secondary(idx);
-            }
-            let labels = batch
-                .secondary_assignment
-                .get(idx)
-                .and_then(Option::as_ref)
+        if constraints.is_some() {
+            batch.prepare_secondary();
+        }
+        for (item, entry) in batch.items.iter().zip(&mut report.entries) {
+            let labels = item
+                .secondary()
                 .map(|assignment| assignment.labels.as_slice());
-            let protein = &batch.proteins[idx];
-            let mask = &batch.bad_masks[idx];
-            let geom = report.entries[idx]
-                .stage1_geom
-                .as_ref()
-                .map(|g| &g.geometry);
+            let geom = entry.stage1_geom.as_ref().map(|g| &g.geometry);
             let sanity = run_with_secondary_labels(
-                protein,
-                mask,
+                item.protein(),
+                item.mask(),
                 constraints.as_ref(),
                 geom,
                 &self.config,
                 labels,
             );
-            let entry = &mut report.entries[idx];
             entry.stage2_generative = Some(Stage2GenerativeSanityStats {
                 sanity: sanity.clone(),
             });

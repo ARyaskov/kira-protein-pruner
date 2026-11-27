@@ -1,4 +1,4 @@
-use anyhow::{Result, anyhow};
+use anyhow::Result;
 use rayon::prelude::*;
 use serde::Serialize;
 use std::path::PathBuf;
@@ -29,50 +29,21 @@ impl Stage for Stage2StructureTopology {
     }
 
     fn run(&self, _inputs: &[PathBuf], batch: &mut Batch, report: &mut RunReport) -> Result<()> {
-        if report.entries.len() != batch.proteins.len() {
-            return Err(anyhow!(
-                "report entries ({}) do not match proteins ({})",
-                report.entries.len(),
-                batch.proteins.len()
-            ));
-        }
-        if batch.bad_masks.len() != batch.proteins.len() {
-            return Err(anyhow!("missing bad-region masks"));
-        }
-
-        let cutoff = self.config.contact_cutoff;
-        for idx in 0..batch.proteins.len() {
-            // Populate both caches up front; the parallel pass below only
-            // reads.
-            batch.ensure_secondary(idx);
-            let protein = batch.proteins[idx].clone();
-            let mask = batch.bad_masks[idx].clone();
-            let _ = batch.ensure_contact_graph_chain(idx, &protein, &mask, cutoff);
-        }
+        batch.check_entries(report)?;
+        batch.require_masks()?;
 
         let cfg = &self.config;
-        let graphs: Vec<&crate::core::contact_graph::ContactGraph> = batch
-            .contact_graph_chain
-            .iter()
-            .map(|g| g.as_ref().expect("populated above"))
-            .collect();
-        let assignments: Vec<&crate::pipeline::secondary::SecondaryAssignment> = batch
-            .secondary_assignment
-            .iter()
-            .map(|a| a.as_ref().expect("populated above"))
-            .collect();
+        batch.prepare_secondary();
+        batch.prepare_contact_graphs(cfg.contact_cutoff);
         let reports: Vec<StructureTopologyReport> = batch
-            .proteins
+            .items
             .par_iter()
-            .zip(batch.bad_masks.par_iter())
-            .zip(graphs.par_iter())
-            .zip(assignments.par_iter())
-            .map(|(((protein, mask), graph), assignment)| {
+            .map(|item| {
                 run_structure_topology_stage_with(
-                    protein,
-                    mask,
-                    graph,
-                    Some(assignment),
+                    item.protein(),
+                    item.mask(),
+                    item.contact_graph(),
+                    item.secondary(),
                     cfg,
                 )
             })
@@ -82,9 +53,7 @@ impl Stage for Stage2StructureTopology {
             let entry = &mut report.entries[idx];
             let passes = topo.passes_thresholds;
             let first_reason = topo.reject_reasons.first().cloned();
-            entry.stage2_topology_sanity = Some(Stage2StructureTopologyStats {
-                topology: topo,
-            });
+            entry.stage2_topology_sanity = Some(Stage2StructureTopologyStats { topology: topo });
             if !passes {
                 entry.reject = true;
                 if entry.reject_reason.is_none() {

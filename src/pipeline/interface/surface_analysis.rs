@@ -54,39 +54,19 @@ impl Stage for Stage3Interface {
     }
 
     fn run(&self, _inputs: &[PathBuf], batch: &mut Batch, report: &mut RunReport) -> Result<()> {
-        if report.entries.len() != batch.proteins.len() {
-            return Err(anyhow!(
-                "report entries ({}) do not match proteins ({})",
-                report.entries.len(),
-                batch.proteins.len()
-            ));
-        }
-        if batch.bad_masks.len() != batch.proteins.len() {
-            return Err(anyhow!("missing bad-region masks"));
-        }
+        batch.check_entries(report)?;
+        batch.require_masks()?;
 
-        for idx in 0..batch.proteins.len() {
-            let protein = batch.proteins[idx].clone();
-            let mask = batch.bad_masks[idx].clone();
-            let _ = batch.ensure_contact_graph_chain(idx, &protein, &mask, CONTACT_CUTOFF);
-        }
-
+        batch.prepare_contact_graphs(CONTACT_CUTOFF);
         let cfg = self.interface_cfg.as_ref();
-        let graphs: Vec<&crate::core::contact_graph::ContactGraph> = batch
-            .contact_graph_chain
-            .iter()
-            .map(|g| g.as_ref().expect("populated above"))
-            .collect();
         let results: Vec<Result<Stage3InterfaceStats>> = batch
-            .proteins
+            .items
             .par_iter()
-            .zip(batch.bad_masks.par_iter())
-            .zip(graphs.par_iter())
-            .map(|((protein, mask), graph)| {
+            .map(|item| {
                 compute_interface_stats_with_graph(
-                    protein,
-                    mask,
-                    Some(graph),
+                    item.protein(),
+                    item.mask(),
+                    Some(item.contact_graph()),
                     cfg,
                 )
             })
@@ -136,7 +116,8 @@ pub(crate) fn compute_interface_stats_with_graph(
         graph
     } else {
         let start = std::time::Instant::now();
-        graph_storage = crate::core::contact_graph::build_contact_graph(protein, mask, CONTACT_CUTOFF);
+        graph_storage =
+            crate::core::contact_graph::build_contact_graph(protein, mask, CONTACT_CUTOFF);
         if emit_stats {
             eprintln!(
                 "stage3_0_interface: contact_graph {:.3} ms",
@@ -153,7 +134,11 @@ pub(crate) fn compute_interface_stats_with_graph(
         |i| mask[i] == 0,
         SURFACE_NEIGHBOR_DIST,
     );
-    let grid_chains: Vec<u8> = grid.idx.iter().map(|&j| protein.chain_id[j as usize]).collect();
+    let grid_chains: Vec<u8> = grid
+        .idx
+        .iter()
+        .map(|&j| protein.chain_id[j as usize])
+        .collect();
 
     let mut surface = vec![false; n];
     let mut surface_indices = Vec::new();
@@ -165,11 +150,19 @@ pub(crate) fn compute_interface_stats_with_graph(
         // Closest same-chain CA within the search distance, or the search
         // distance itself when there is none.
         let mut min_dist2 = SURFACE_NEIGHBOR_DIST * SURFACE_NEIGHBOR_DIST;
-        grid.for_each_candidate(protein.ca_x[i], protein.ca_y[i], protein.ca_z[i], |p, d2| {
-            if grid.idx[p] as usize != i && grid_chains[p] == protein.chain_id[i] && d2 < min_dist2 {
-                min_dist2 = d2;
-            }
-        });
+        grid.for_each_candidate(
+            protein.ca_x[i],
+            protein.ca_y[i],
+            protein.ca_z[i],
+            |p, d2| {
+                if grid.idx[p] as usize != i
+                    && grid_chains[p] == protein.chain_id[i]
+                    && d2 < min_dist2
+                {
+                    min_dist2 = d2;
+                }
+            },
+        );
         let nearest = min_dist2.sqrt();
         if contact_count <= SURFACE_CONTACT_MAX || nearest > SURFACE_NEIGHBOR_DIST {
             surface[i] = true;

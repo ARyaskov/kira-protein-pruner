@@ -26,12 +26,11 @@ fn test_flexible_regions_counts() {
 fn test_stability_score_range() {
     let (protein, mask) = load_1aki();
     let (stage2, _reject) =
-        compute_topology_stats(&protein, mask.as_slice(), 1.5, 3.0, 3.0, 3, None)
-            .expect("stage2");
+        compute_topology_stats(&protein, mask.as_slice(), 1.5, 3.0, 3.0, 3, None).expect("stage2");
     let (stage2_5, _reject) =
         compute_secondary_stats(&protein, mask.as_slice(), 4, 3, 0.6, 1, 6).expect("stage2_5");
-    let stability = compute_stability_stats(&protein, mask.as_slice(), &stage2, &stage2_5)
-        .expect("stability");
+    let stability =
+        compute_stability_stats(&protein, mask.as_slice(), &stage2, &stage2_5).expect("stability");
     assert!((0.0..=1.0).contains(&stability.stability_score));
 }
 
@@ -47,16 +46,26 @@ fn crystal_structure_b_factors_never_become_plddt() {
     let (protein, stats) = crate::core::load_structure(&path).expect("load 1AKI");
 
     assert_eq!(stats.confidence.b_column, BColumnKind::BFactor);
-    assert!(stats.confidence.experimental_metadata, "1AKI states EXPDTA X-RAY DIFFRACTION");
+    assert!(
+        stats.confidence.experimental_metadata,
+        "1AKI states EXPDTA X-RAY DIFFRACTION"
+    );
     assert_eq!(stats.confidence.reason, "experimental_metadata");
-    assert!(protein.plddt.is_none(), "an experimental structure has no pLDDT");
+    assert!(
+        protein.plddt.is_none(),
+        "an experimental structure has no pLDDT"
+    );
     assert!(protein.plddt_slice().is_none());
 
     // The raw column is still available, and still looks like a B-factor.
     assert_eq!(protein.b_factor.len(), protein.n_res);
-    let mean_b: f32 =
-        protein.b_factor.iter().copied().filter(|v| v.is_finite()).sum::<f32>()
-            / protein.n_res as f32;
+    let mean_b: f32 = protein
+        .b_factor
+        .iter()
+        .copied()
+        .filter(|v| v.is_finite())
+        .sum::<f32>()
+        / protein.n_res as f32;
     assert!(
         (5.0..40.0).contains(&mean_b),
         "mean B was {mean_b}, expected a crystallographic range"
@@ -95,7 +104,11 @@ fn absent_confidence_skips_the_stage_instead_of_rejecting() {
 
     assert!(report.plddt.is_none(), "no pLDDT report without pLDDT data");
     assert!(report.passes_thresholds);
-    assert!(report.reject_reasons.is_empty(), "{:?}", report.reject_reasons);
+    assert!(
+        report.reject_reasons.is_empty(),
+        "{:?}",
+        report.reject_reasons
+    );
 }
 
 /// Author numbering must survive parsing: it is the only key that joins a
@@ -136,7 +149,7 @@ fn unmodelled_gaps_are_not_broken_bonds() {
     ]);
     let (batch, report) = pipeline.run(&inputs).expect("run stages");
 
-    let protein = &batch.proteins[0];
+    let protein = &batch.items[0].protein;
     let stage1 = report.entries[0].stage1.as_ref().expect("stage1 stats");
 
     assert!(
@@ -155,15 +168,24 @@ fn unmodelled_gaps_are_not_broken_bonds() {
         "max_dev {} still includes gap distances",
         stage1.max_dev
     );
-    assert!((3.5..4.1).contains(&stage1.mean_dist), "mean {}", stage1.mean_dist);
+    assert!(
+        (3.5..4.1).contains(&stage1.mean_dist),
+        "mean {}",
+        stage1.mean_dist
+    );
 
     // The residues flanking a gap are themselves fine, so they must not be
     // masked. Find one gap and check both sides.
     let gap = (0..protein.n_res - 1)
         .find(|&i| !protein.is_sequential(i) && protein.chain_id[i] == protein.chain_id[i + 1])
         .expect("6VSB has numbering gaps");
-    let mask = &batch.bad_masks[0];
-    assert_eq!(mask[gap], 0, "residue {} masked by a gap", protein.residue_label(gap));
+    let mask = batch.items[0].mask();
+    assert_eq!(
+        mask[gap],
+        0,
+        "residue {} masked by a gap",
+        protein.residue_label(gap)
+    );
     assert_eq!(mask[gap + 1], 0);
 }
 
@@ -271,8 +293,8 @@ fn assembly_is_not_fragmented_for_having_chains() {
     let (protein, _) = load_pdb(path).expect("load 6VSB");
     let mask = vec![0u8; protein.n_res];
 
-    let (stats, reason) = compute_topology_stats(&protein, &mask, 0.7, 1.8, 3.0, 3, None)
-        .expect("topology stats");
+    let (stats, reason) =
+        compute_topology_stats(&protein, &mask, 0.7, 1.8, 3.0, 3, None).expect("topology stats");
     assert_eq!(stats.chain_count, 3);
     assert_eq!(stats.fragment_count, 3, "one run per chain");
     assert_eq!(stats.max_fragments_per_chain, 1);
@@ -308,7 +330,11 @@ fn native_unsatisfied_polar_fraction_is_moderate() {
     let cfg = GeometryConfig::default();
     let report = compute_unsatisfied_polar(&protein, &mask, &cfg, None);
 
-    assert!(report.buried_polar_atoms > 100, "buried atoms {}", report.buried_polar_atoms);
+    assert!(
+        report.buried_polar_atoms > 100,
+        "buried atoms {}",
+        report.buried_polar_atoms
+    );
     assert!(
         (0.10..0.30).contains(&report.unsatisfied_fraction),
         "lysozyme unsatisfied fraction {:.3}",

@@ -40,7 +40,7 @@ fn short_report_basic_fields() {
     let mut protein = Protein::new();
     protein.n_res = 10;
     protein.chain_id = vec![b'A'; 10];
-    batch.proteins.push(protein);
+    batch.push(protein);
     let short = build_short_report(&report, &batch, false);
     let json = serde_json::to_string(&short).unwrap();
     assert!(json.contains("\"schema_version\":1"));
@@ -93,7 +93,7 @@ fn short_report_reject_reason_root_cause() {
     let mut protein = Protein::new();
     protein.n_res = 5;
     protein.chain_id = vec![b'A'; 5];
-    batch.proteins.push(protein);
+    batch.push(protein);
     let short = build_short_report(&report, &batch, false);
     assert!(
         short
@@ -146,7 +146,7 @@ fn short_report_recommended_action_machine_code() {
     let mut protein = Protein::new();
     protein.n_res = 5;
     protein.chain_id = vec![b'A'; 5];
-    batch.proteins.push(protein);
+    batch.push(protein);
     let short = build_short_report(&report, &batch, false);
     assert_eq!(short.recommended_action, "stabilize");
 }
@@ -189,7 +189,7 @@ fn short_report_recommended_action_no_free_text() {
     let mut protein = Protein::new();
     protein.n_res = 5;
     protein.chain_id = vec![b'A'; 5];
-    batch.proteins.push(protein);
+    batch.push(protein);
     let short = build_short_report(&report, &batch, false);
     assert_eq!(short.recommended_action, "discard");
 }
@@ -242,7 +242,7 @@ fn short_report_removes_secondary_when_topology_present() {
     let mut protein = Protein::new();
     protein.n_res = 5;
     protein.chain_id = vec![b'A'; 5];
-    batch.proteins.push(protein);
+    batch.push(protein);
     let short = build_short_report(&report, &batch, false);
     assert!(
         short
@@ -337,12 +337,18 @@ fn every_emitted_reject_code_is_mapped() {
 
     for code in EMITTED {
         if SUPPRESSED.contains(code) {
-            assert!(map_reason(code, true).is_none(), "{code} should stay suppressed");
+            assert!(
+                map_reason(code, true).is_none(),
+                "{code} should stay suppressed"
+            );
             continue;
         }
         // Interface codes are only meaningful in interface mode.
         let mapped = map_reason(code, true).unwrap_or_else(|| panic!("{code} is unmapped"));
-        assert_ne!(mapped.0, "other", "{code} only reaches the report via the fallback");
+        assert_ne!(
+            mapped.0, "other",
+            "{code} only reaches the report via the fallback"
+        );
     }
 }
 

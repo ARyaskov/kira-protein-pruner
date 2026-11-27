@@ -1,4 +1,4 @@
-use anyhow::{Result, anyhow};
+use anyhow::Result;
 use rayon::prelude::*;
 use serde::Serialize;
 use std::path::PathBuf;
@@ -27,23 +27,14 @@ impl Stage for Stage1GeometryFilters {
     }
 
     fn run(&self, _inputs: &[PathBuf], batch: &mut Batch, report: &mut RunReport) -> Result<()> {
-        if report.entries.len() != batch.proteins.len() {
-            return Err(anyhow!(
-                "report entries ({}) do not match proteins ({})",
-                report.entries.len(),
-                batch.proteins.len()
-            ));
-        }
-        if batch.bad_masks.len() != batch.proteins.len() {
-            return Err(anyhow!("missing bad-region masks"));
-        }
+        batch.check_entries(report)?;
+        batch.require_masks()?;
 
         let cfg = &self.config;
         let reports: Vec<GeometryReport> = batch
-            .proteins
+            .items
             .par_iter()
-            .zip(batch.bad_masks.par_iter())
-            .map(|(protein, mask)| run_geometry_stage_timed(protein, mask, cfg))
+            .map(|item| run_geometry_stage_timed(item.protein(), item.mask(), cfg))
             .collect();
 
         for (idx, geom) in reports.into_iter().enumerate() {

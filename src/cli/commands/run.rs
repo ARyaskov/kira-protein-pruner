@@ -420,7 +420,7 @@ fn emit_per_residue_if_requested(
         let InputOutcome::Entry(idx) = outcome else {
             continue;
         };
-        let protein = &batch.proteins[idx];
+        let protein = &batch.items[idx].protein;
         let stem = protein_stem(&input.path);
         let rows =
             per_residue::compute_with_method(stem, protein, &Default::default(), batch.ss_method);

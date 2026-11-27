@@ -7,25 +7,94 @@ use std::time::Instant;
 use crate::core::Protein;
 use crate::pipeline::secondary::{self, SsMethod};
 
+/// Runtime state and derived data belonging to one input structure.
+#[derive(Debug)]
+pub struct StructureAnalysis {
+    pub(crate) protein: Protein,
+    pub(crate) geometry: Option<crate::core::Stage1Cache>,
+    pub(crate) pae: Option<crate::pipeline::structure_confidence::PAE>,
+    bad_mask: Option<Vec<u8>>,
+    secondary: Option<(SsMethod, secondary::SecondaryAssignment)>,
+    chain_graph: Option<(f32, crate::core::contact_graph::ContactGraph)>,
+}
+
+impl StructureAnalysis {
+    pub fn new(protein: Protein) -> Self {
+        Self {
+            protein,
+            geometry: None,
+            pae: None,
+            bad_mask: None,
+            secondary: None,
+            chain_graph: None,
+        }
+    }
+
+    pub fn protein(&self) -> &Protein {
+        &self.protein
+    }
+
+    pub fn bad_mask(&self) -> Option<&[u8]> {
+        self.bad_mask.as_deref()
+    }
+
+    pub fn set_bad_mask(&mut self, mask: Vec<u8>) -> Result<()> {
+        anyhow::ensure!(
+            mask.len() == self.protein.n_res,
+            "bad-region mask has {} entries for {} residues",
+            mask.len(),
+            self.protein.n_res
+        );
+        self.bad_mask = Some(mask);
+        self.secondary = None;
+        self.chain_graph = None;
+        Ok(())
+    }
+
+    pub(crate) fn mask(&self) -> &[u8] {
+        self.bad_mask().expect("stage requires a bad-region mask")
+    }
+
+    pub fn secondary(&self) -> Option<&secondary::SecondaryAssignment> {
+        self.secondary.as_ref().map(|(_, assignment)| assignment)
+    }
+
+    fn prepare_secondary(&mut self, method: SsMethod) {
+        if self
+            .secondary
+            .as_ref()
+            .is_none_or(|(cached, _)| *cached != method)
+        {
+            let assignment = secondary::assign_secondary_with(&self.protein, self.mask(), method);
+            self.secondary = Some((method, assignment));
+        }
+    }
+
+    pub(crate) fn contact_graph(&self) -> &crate::core::contact_graph::ContactGraph {
+        &self
+            .chain_graph
+            .as_ref()
+            .expect("stage prepared the contact graph")
+            .1
+    }
+
+    fn prepare_contact_graph(&mut self, cutoff: f32) {
+        if self
+            .chain_graph
+            .as_ref()
+            .is_none_or(|(cached, _)| cached.to_bits() != cutoff.to_bits())
+        {
+            let graph =
+                crate::core::contact_graph::build_contact_graph(&self.protein, self.mask(), cutoff);
+            self.chain_graph = Some((cutoff, graph));
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct Batch {
-    pub proteins: Vec<Protein>,
+    pub items: Vec<StructureAnalysis>,
     pub ss_method: SsMethod,
-    pub(crate) pae: Vec<Option<crate::pipeline::structure_confidence::PAE>>,
-    pub stage1_cache: Vec<crate::core::Stage1Cache>,
-    pub bad_masks: Vec<Vec<u8>>,
-    /// Per-protein cached CA-CA contact graph (intra-chain only).
-    /// Populated lazily via `Batch::ensure_contact_graph_chain`.
-    /// `contact_graph_chain_cutoff[i]` stores the cutoff used to build
-    /// `contact_graph_chain[i]`; if a consumer requests a different cutoff
-    /// we rebuild rather than returning a stale graph.
-    pub contact_graph_chain: Vec<Option<crate::core::contact_graph::ContactGraph>>,
-    pub contact_graph_chain_cutoff: Vec<f32>,
-    pub secondary_labels: Vec<Option<Vec<u8>>>,
-    /// Per-protein cached secondary-structure assignment. Four stages need
-    /// the same answer and used to each compute their own. Populated on
-    /// first use via [`Batch::ensure_secondary`].
-    pub secondary_assignment: Vec<Option<crate::pipeline::secondary::SecondaryAssignment>>,
 }
 
 impl Batch {
@@ -33,96 +102,47 @@ impl Batch {
         Self::default()
     }
 
-    /// The secondary-structure assignment for protein `idx`, computed once
-    /// and shared by every stage that needs it.
-    ///
-    /// The first request of a batch fills the cache for every protein in
-    /// parallel, so the stages that walk the batch one protein at a time
-    /// find their answers ready.
-    pub fn ensure_secondary(
-        &mut self,
-        idx: usize,
-    ) -> &crate::pipeline::secondary::SecondaryAssignment {
-        let n = self.proteins.len();
-        let method = self.ss_method;
-        if self.secondary_assignment.len() != n {
-            self.secondary_assignment.resize_with(n, || None);
-        }
-        if n > 1 && self.secondary_assignment.iter().all(|a| a.is_none()) {
-            let proteins = &self.proteins;
-            let masks = &self.bad_masks;
-            let all: Vec<_> = (0..n)
-                .into_par_iter()
-                .map(|i| {
-                    Some(secondary::assign_secondary_with(
-                        &proteins[i],
-                        &masks[i],
-                        method,
-                    ))
-                })
-                .collect();
-            self.secondary_assignment = all;
-        }
-        if self.secondary_assignment[idx].is_none() {
-            let assignment =
-                secondary::assign_secondary_with(&self.proteins[idx], &self.bad_masks[idx], method);
-            self.secondary_assignment[idx] = Some(assignment);
-        }
-        self.secondary_assignment[idx]
-            .as_ref()
-            .expect("just populated")
+    pub fn push(&mut self, protein: Protein) -> &mut StructureAnalysis {
+        self.items.push_mut(StructureAnalysis::new(protein))
     }
 
-    /// The intra-chain CA-CA contact graph for protein `idx`, built on
-    /// demand and rebuilt when a caller asks for a different cutoff. As with
-    /// [`Batch::ensure_secondary`], the first request of a batch builds the
-    /// graphs of every protein in parallel.
-    pub fn ensure_contact_graph_chain(
-        &mut self,
-        idx: usize,
-        protein: &Protein,
-        mask: &[u8],
-        cutoff: f32,
-    ) -> &crate::core::contact_graph::ContactGraph {
-        let n = self.proteins.len();
-        if self.contact_graph_chain.len() != n {
-            self.contact_graph_chain = vec![None; n];
-        }
-        if self.contact_graph_chain_cutoff.len() != n {
-            self.contact_graph_chain_cutoff = vec![0.0; n];
-        }
-        if n > 1
-            && self.bad_masks.len() == n
-            && self.contact_graph_chain.iter().all(|g| g.is_none())
-        {
-            let proteins = &self.proteins;
-            let masks = &self.bad_masks;
-            let all: Vec<_> = (0..n)
-                .into_par_iter()
-                .map(|i| {
-                    Some(crate::core::contact_graph::build_contact_graph(
-                        &proteins[i],
-                        &masks[i],
-                        cutoff,
-                    ))
-                })
-                .collect();
-            self.contact_graph_chain = all;
-            self.contact_graph_chain_cutoff = vec![cutoff; n];
-        }
-        let needs_rebuild = match &self.contact_graph_chain[idx] {
-            None => true,
-            Some(_) => (self.contact_graph_chain_cutoff[idx] - cutoff).abs() > 1e-3,
-        };
-        if needs_rebuild {
-            self.contact_graph_chain[idx] = Some(crate::core::contact_graph::build_contact_graph(
-                protein, mask, cutoff,
-            ));
-            self.contact_graph_chain_cutoff[idx] = cutoff;
-        }
-        self.contact_graph_chain[idx]
-            .as_ref()
-            .expect("just populated")
+    pub fn len(&self) -> usize {
+        self.items.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.items.is_empty()
+    }
+
+    pub(crate) fn check_entries(&self, report: &RunReport) -> Result<()> {
+        anyhow::ensure!(
+            report.entries.len() == self.len(),
+            "report entries ({}) do not match proteins ({})",
+            report.entries.len(),
+            self.len()
+        );
+        Ok(())
+    }
+
+    pub(crate) fn require_masks(&self) -> Result<()> {
+        anyhow::ensure!(
+            self.items.iter().all(|item| item.bad_mask.is_some()),
+            "missing bad-region masks"
+        );
+        Ok(())
+    }
+
+    pub(crate) fn prepare_secondary(&mut self) {
+        let method = self.ss_method;
+        self.items
+            .par_iter_mut()
+            .for_each(|item| item.prepare_secondary(method));
+    }
+
+    pub(crate) fn prepare_contact_graphs(&mut self, cutoff: f32) {
+        self.items
+            .par_iter_mut()
+            .for_each(|item| item.prepare_contact_graph(cutoff));
     }
 }
 
@@ -224,10 +244,42 @@ impl Pipeline {
             } else {
                 stage.run(inputs, &mut batch, &mut report)?;
             }
-            if batch.proteins.is_empty() && !report.failed.is_empty() {
+            if batch.is_empty() && !report.failed.is_empty() {
                 break;
             }
         }
         Ok((batch, report))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn contact_graph_cache_tracks_cutoff_and_residue_mask() {
+        let protein = Protein {
+            n_res: 2,
+            ca_x: vec![0.0, 5.0],
+            ca_y: vec![0.0; 2],
+            ca_z: vec![0.0; 2],
+            chain_id: vec![0; 2],
+            ..Default::default()
+        };
+        let mut item = StructureAnalysis::new(protein);
+        item.set_bad_mask(vec![0; 2]).unwrap();
+        item.prepare_contact_graph(5.0001);
+        assert_eq!(item.contact_graph().edge_count(), 2);
+        item.prepare_contact_graph(4.9999);
+        assert_eq!(item.contact_graph().edge_count(), 0);
+        item.prepare_contact_graph(5.0001);
+        assert_eq!(item.contact_graph().edge_count(), 2);
+        item.prepare_secondary(SsMethod::CaHeuristic);
+        assert!(item.secondary().is_some());
+
+        item.set_bad_mask(vec![0, 1]).unwrap();
+        assert!(item.secondary().is_none());
+        item.prepare_contact_graph(5.0001);
+        assert_eq!(item.contact_graph().edge_count(), 0);
     }
 }

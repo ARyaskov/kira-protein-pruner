@@ -57,33 +57,24 @@ impl Stage for Stage2Flexible {
     }
 
     fn run(&self, _inputs: &[PathBuf], batch: &mut Batch, report: &mut RunReport) -> Result<()> {
-        if report.entries.len() != batch.proteins.len() {
-            return Err(anyhow!(
-                "report entries ({}) do not match proteins ({})",
-                report.entries.len(),
-                batch.proteins.len()
-            ));
-        }
-        if batch.bad_masks.len() != batch.proteins.len() {
-            return Err(anyhow!("missing bad-region masks"));
-        }
+        batch.check_entries(report)?;
+        batch.require_masks()?;
 
-        for idx in 0..batch.proteins.len() {
-            let labels = batch.ensure_secondary(idx).labels.clone();
-            let protein = batch.proteins[idx].clone();
-            let mask = batch.bad_masks[idx].clone();
-            let graph = batch
-                .ensure_contact_graph_chain(idx, &protein, &mask, CONTACT_CUTOFF)
-                .clone();
+        batch.prepare_secondary();
+        batch.prepare_contact_graphs(CONTACT_CUTOFF);
+        for (item, entry) in batch.items.iter().zip(&mut report.entries) {
+            let labels = item
+                .secondary()
+                .map(|assignment| assignment.labels.as_slice());
             let stats = compute_flexible_stats_with_graph(
-                &protein,
-                &mask,
-                &graph,
-                Some(&labels),
+                item.protein(),
+                item.mask(),
+                item.contact_graph(),
+                labels,
                 self.min_helix_len,
                 self.min_strand_len,
             )?;
-            report.entries[idx].stage2_2 = Some(stats);
+            entry.stage2_2 = Some(stats);
         }
 
         Ok(())

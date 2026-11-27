@@ -29,18 +29,10 @@ impl Stage for Stage2Stability {
     }
 
     fn run(&self, _inputs: &[PathBuf], batch: &mut Batch, report: &mut RunReport) -> Result<()> {
-        if report.entries.len() != batch.proteins.len() {
-            return Err(anyhow!(
-                "report entries ({}) do not match proteins ({})",
-                report.entries.len(),
-                batch.proteins.len()
-            ));
-        }
-        if batch.bad_masks.len() != batch.proteins.len() {
-            return Err(anyhow!("missing bad-region masks"));
-        }
+        batch.check_entries(report)?;
+        batch.require_masks()?;
 
-        for idx in 0..batch.proteins.len() {
+        for idx in 0..batch.len() {
             let entry = &mut report.entries[idx];
             let stage2 = match entry.stage2.clone() {
                 Some(stats) => stats,
@@ -66,8 +58,8 @@ impl Stage for Stage2Stability {
                     continue;
                 }
             };
-            let protein = &batch.proteins[idx];
-            let mask = &batch.bad_masks[idx];
+            let protein = &batch.items[idx].protein;
+            let mask = batch.items[idx].mask();
             let stats = compute_stability_stats(protein, mask, &stage2, &stage2_5)?;
             entry.stage2_3 = Some(stats);
         }

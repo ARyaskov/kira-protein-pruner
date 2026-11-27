@@ -61,7 +61,7 @@ pub use confidence::{BColumnKind, ConfidenceProvenance, ConfidenceSource};
 pub use gyration::{ChainGyration, GyrationReport, compute_gyration, expected_rg};
 pub use input::{load_structure, load_structure_with};
 pub use pdb::{ParseStats, load_pdb};
-pub use pipeline::{Batch, FailedInput, Pipeline, RunEntry, RunReport, Stage};
+pub use pipeline::{Batch, FailedInput, Pipeline, RunEntry, RunReport, Stage, StructureAnalysis};
 pub use protein::Protein;
 pub use short_report::{ShortReport, build_short_report, build_short_report_for};
 

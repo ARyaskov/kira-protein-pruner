@@ -1,4 +1,4 @@
-use anyhow::{Result, anyhow};
+use anyhow::Result;
 use serde::Serialize;
 use std::path::PathBuf;
 
@@ -44,15 +44,9 @@ impl Stage for Stage4Recommendation {
     }
 
     fn run(&self, _inputs: &[PathBuf], batch: &mut Batch, report: &mut RunReport) -> Result<()> {
-        if report.entries.len() != batch.proteins.len() {
-            return Err(anyhow!(
-                "report entries ({}) do not match proteins ({})",
-                report.entries.len(),
-                batch.proteins.len()
-            ));
-        }
+        batch.check_entries(report)?;
 
-        for idx in 0..batch.proteins.len() {
+        for idx in 0..batch.len() {
             let entry = &mut report.entries[idx];
             let verdicts = entry.stage4_0.clone();
             let mut candidate_slice: Vec<SalvageCandidate> = Vec::new();

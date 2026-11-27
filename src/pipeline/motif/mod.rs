@@ -48,29 +48,20 @@ impl Stage for Stage3Motif {
     }
 
     fn run(&self, _inputs: &[PathBuf], batch: &mut Batch, report: &mut RunReport) -> Result<()> {
-        if report.entries.len() != batch.proteins.len() {
-            return Err(anyhow!(
-                "report entries ({}) do not match proteins ({})",
-                report.entries.len(),
-                batch.proteins.len()
-            ));
-        }
-        if batch.bad_masks.len() != batch.proteins.len() {
-            return Err(anyhow!("missing bad-region masks"));
-        }
+        batch.check_entries(report)?;
+        batch.require_masks()?;
 
         let min_helix = self.min_helix_len;
         let min_strand = self.min_strand_len;
-        let labels: Vec<Vec<u8>> = (0..batch.proteins.len())
-            .map(|idx| batch.ensure_secondary(idx).labels.clone())
-            .collect();
+        batch.prepare_secondary();
         let results: Vec<Result<Stage3MotifStats>> = batch
-            .proteins
+            .items
             .par_iter()
-            .zip(batch.bad_masks.par_iter())
-            .zip(labels.par_iter())
-            .map(|((protein, mask), l)| {
-                compute_motif_stats(protein, mask, Some(l), min_helix, min_strand)
+            .map(|item| {
+                let labels = item
+                    .secondary()
+                    .map(|assignment| assignment.labels.as_slice());
+                compute_motif_stats(item.protein(), item.mask(), labels, min_helix, min_strand)
             })
             .collect();
         for (idx, stats) in results.into_iter().enumerate() {

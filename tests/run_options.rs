@@ -37,10 +37,7 @@ fn secondary_method_is_local_to_the_pipeline() {
         ])
         .with_ss_method(method);
         let (batch, report) = pipeline.run(std::slice::from_ref(&input)).unwrap();
-        assert_eq!(
-            batch.secondary_assignment[0].as_ref().unwrap().method,
-            method
-        );
+        assert_eq!(batch.items[0].secondary().unwrap().method, method);
         assert_eq!(
             report.entries[0].stage2_5.as_ref().unwrap().ss_method,
             method.as_str()

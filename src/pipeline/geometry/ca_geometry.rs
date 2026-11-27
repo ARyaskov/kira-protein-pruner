@@ -1,4 +1,4 @@
-use anyhow::{Result, anyhow};
+use anyhow::Result;
 use serde::Serialize;
 use std::path::PathBuf;
 
@@ -72,28 +72,17 @@ impl Stage for Stage1Geometry {
     }
 
     fn run(&self, _inputs: &[PathBuf], batch: &mut Batch, report: &mut RunReport) -> Result<()> {
-        if report.entries.len() != batch.proteins.len() {
-            return Err(anyhow!(
-                "report entries ({}) do not match proteins ({})",
-                report.entries.len(),
-                batch.proteins.len()
-            ));
-        }
+        batch.check_entries(report)?;
 
-        if batch.stage1_cache.len() != batch.proteins.len() {
-            batch.stage1_cache = vec![Stage1Cache::default(); batch.proteins.len()];
-        }
-
-        for (idx, protein) in batch.proteins.iter().enumerate() {
+        for (item, entry) in batch.items.iter_mut().zip(&mut report.entries) {
             let (stats, reject, cache) =
-                compute_stats(protein, self.backend, self.max_broken_bonds)?;
-            let entry = &mut report.entries[idx];
+                compute_stats(item.protein(), self.backend, self.max_broken_bonds)?;
             entry.stage1 = Some(stats);
             entry.reject = entry.reject || reject;
             if reject && entry.reject_reason.is_none() {
                 entry.reject_reason = Some("too_many_broken_bonds".to_string());
             }
-            batch.stage1_cache[idx] = cache;
+            item.geometry = Some(cache);
         }
         Ok(())
     }

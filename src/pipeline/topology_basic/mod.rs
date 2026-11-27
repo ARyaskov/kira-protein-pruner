@@ -65,33 +65,14 @@ impl Stage for Stage2Topology {
     }
 
     fn run(&self, _inputs: &[PathBuf], batch: &mut Batch, report: &mut RunReport) -> Result<()> {
-        if report.entries.len() != batch.proteins.len() {
-            return Err(anyhow!(
-                "report entries ({}) do not match proteins ({})",
-                report.entries.len(),
-                batch.proteins.len()
-            ));
-        }
-        if batch.bad_masks.len() != batch.proteins.len() {
-            return Err(anyhow!("missing bad-region masks"));
-        }
+        batch.check_entries(report)?;
+        batch.require_masks()?;
 
-        if batch.contact_graph_chain.len() != batch.proteins.len() {
-            batch.contact_graph_chain = vec![None; batch.proteins.len()];
-        }
-        for idx in 0..batch.proteins.len() {
-            let protein = &batch.proteins[idx];
-            let mask = &batch.bad_masks[idx];
-            // Build the cached graph first and count contacts from it. The
-            // stats used to be computed with an O(N²) pairwise sweep and the
-            // very same graph was then built right afterwards for later
-            // stages.
-            if batch.contact_graph_chain[idx].is_none() {
-                batch.contact_graph_chain[idx] = Some(
-                    crate::core::contact_graph::build_contact_graph(protein, mask, CONTACT_CUTOFF),
-                );
-            }
-            let graph = batch.contact_graph_chain[idx].as_ref();
+        batch.prepare_contact_graphs(CONTACT_CUTOFF);
+        for (item, entry) in batch.items.iter().zip(&mut report.entries) {
+            let protein = item.protein();
+            let mask = item.mask();
+            let graph = Some(item.contact_graph());
             let (stats, reject_reason) = compute_topology_stats(
                 protein,
                 mask,
@@ -101,15 +82,13 @@ impl Stage for Stage2Topology {
                 self.max_fragments,
                 graph,
             )?;
-            let entry = &mut report.entries[idx];
             entry.stage2 = Some(stats);
             if let Some(reason) = reject_reason {
                 entry.reject = true;
                 if entry.reject_reason.is_none() {
                     entry.reject_reason = Some(reason);
                 }
-                if self.hard_reject {
-                }
+                if self.hard_reject {}
             }
         }
 

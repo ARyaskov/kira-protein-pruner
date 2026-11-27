@@ -155,32 +155,26 @@ impl Stage for Stage3SalvageCandidates {
     }
 
     fn run(&self, _inputs: &[PathBuf], batch: &mut Batch, report: &mut RunReport) -> Result<()> {
-        if report.entries.len() != batch.proteins.len() {
-            return Err(anyhow!(
-                "report entries ({}) do not match proteins ({})",
-                report.entries.len(),
-                batch.proteins.len()
-            ));
-        }
-        if batch.bad_masks.len() != batch.proteins.len() {
-            return Err(anyhow!("missing bad-region masks"));
-        }
+        batch.check_entries(report)?;
+        batch.require_masks()?;
 
         // Candidate collection is independent per protein; a batch runs
         // it in parallel and the per-protein bookkeeping below stays in
         // input order.
         let emit_stats = crate::core::stats::enabled();
-        let collected: Vec<Result<Vec<SalvageCandidate>>> = (0..batch.proteins.len())
+        let collected: Vec<Result<Vec<SalvageCandidate>>> = (0..batch.len())
             .into_par_iter()
             .map(|idx| {
-                let labels = batch
-                    .secondary_labels
-                    .get(idx)
-                    .and_then(|val| val.as_deref());
+                let item = &batch.items[idx];
+                let labels = report.entries[idx]
+                    .stage2_5
+                    .as_ref()
+                    .and_then(|_| item.secondary())
+                    .map(|assignment| assignment.labels.as_slice());
                 let start = std::time::Instant::now();
                 let candidates = collect_candidates(
-                    &batch.proteins[idx],
-                    &batch.bad_masks[idx],
+                    item.protein(),
+                    item.mask(),
                     self.min_len,
                     self.rg_min_mult,
                     self.rg_max_mult,
@@ -219,7 +213,7 @@ impl Stage for Stage3SalvageCandidates {
             .collect();
 
         for (idx, collected) in collected.into_iter().enumerate() {
-            let protein = &batch.proteins[idx];
+            let protein = &batch.items[idx].protein;
             let mut candidates = collected?;
             candidates.sort_by(|a, b| {
                 b.salvage_score

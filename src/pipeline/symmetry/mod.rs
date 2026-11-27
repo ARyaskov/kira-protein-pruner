@@ -38,22 +38,13 @@ impl Stage for Stage3Symmetry {
     }
 
     fn run(&self, _inputs: &[PathBuf], batch: &mut Batch, report: &mut RunReport) -> Result<()> {
-        if report.entries.len() != batch.proteins.len() {
-            return Err(anyhow!(
-                "report entries ({}) do not match proteins ({})",
-                report.entries.len(),
-                batch.proteins.len()
-            ));
-        }
-        if batch.bad_masks.len() != batch.proteins.len() {
-            return Err(anyhow!("missing bad-region masks"));
-        }
+        batch.check_entries(report)?;
+        batch.require_masks()?;
 
         let results: Vec<Result<Stage3SymmetryStats>> = batch
-            .proteins
+            .items
             .par_iter()
-            .zip(batch.bad_masks.par_iter())
-            .map(|(protein, mask)| compute_symmetry_stats(protein, mask))
+            .map(|item| compute_symmetry_stats(item.protein(), item.mask()))
             .collect();
         for (idx, stats) in results.into_iter().enumerate() {
             report.entries[idx].stage3_2 = Some(stats?);

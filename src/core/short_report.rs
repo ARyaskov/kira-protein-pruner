@@ -80,7 +80,7 @@ pub fn build_short_report_for(
         .entries
         .get(idx)
         .expect("short report requires an entry");
-    let protein = batch.proteins.get(idx);
+    let protein = batch.items.get(idx).map(|item| item.protein());
     let length = protein.map(|p| p.n_res).unwrap_or(0);
     let chains = protein
         .map(|p| p.chain_id.iter().copied().collect::<HashSet<u8>>().len())

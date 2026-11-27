@@ -34,22 +34,13 @@ impl Stage for Stage3Packing {
     }
 
     fn run(&self, _inputs: &[PathBuf], batch: &mut Batch, report: &mut RunReport) -> Result<()> {
-        if report.entries.len() != batch.proteins.len() {
-            return Err(anyhow!(
-                "report entries ({}) do not match proteins ({})",
-                report.entries.len(),
-                batch.proteins.len()
-            ));
-        }
-        if batch.bad_masks.len() != batch.proteins.len() {
-            return Err(anyhow!("missing bad-region masks"));
-        }
+        batch.check_entries(report)?;
+        batch.require_masks()?;
 
         let results: Vec<Result<Stage3PackingStats>> = batch
-            .proteins
+            .items
             .par_iter()
-            .zip(batch.bad_masks.par_iter())
-            .map(|(protein, mask)| compute_packing_stats(protein, mask))
+            .map(|item| compute_packing_stats(item.protein(), item.mask()))
             .collect();
         for (idx, stats) in results.into_iter().enumerate() {
             report.entries[idx].stage3_1 = Some(stats?);
@@ -146,4 +137,3 @@ pub(crate) fn compute_packing_stats(
         packing_warning: warning,
     })
 }
-

@@ -46,23 +46,13 @@ impl Stage for Stage1BadRegions {
     }
 
     fn run(&self, _inputs: &[PathBuf], batch: &mut Batch, report: &mut RunReport) -> Result<()> {
-        if report.entries.len() != batch.proteins.len() {
-            return Err(anyhow!(
-                "report entries ({}) do not match proteins ({})",
-                report.entries.len(),
-                batch.proteins.len()
-            ));
-        }
-        if batch.stage1_cache.len() != batch.proteins.len() {
-            return Err(anyhow!("missing Stage1 cache"));
-        }
-        if batch.bad_masks.len() != batch.proteins.len() {
-            batch.bad_masks = vec![Vec::new(); batch.proteins.len()];
-        }
-
-        for idx in 0..batch.proteins.len() {
-            let protein = &batch.proteins[idx];
-            let cache = &batch.stage1_cache[idx];
+        batch.check_entries(report)?;
+        for (item, entry) in batch.items.iter_mut().zip(&mut report.entries) {
+            let protein = item.protein();
+            let cache = item
+                .geometry
+                .as_ref()
+                .ok_or_else(|| anyhow!("missing Stage1 cache"))?;
 
             let mut mask = vec![0u8; protein.n_res];
             let mut devs = vec![0.0f32; protein.n_res];
@@ -139,8 +129,7 @@ impl Stage for Stage1BadRegions {
                 }
             }
 
-            batch.bad_masks[idx] = mask;
-            let entry = &mut report.entries[idx];
+            item.set_bad_mask(mask)?;
             entry.bad_regions = Some(BadRegionStats {
                 regions,
                 total_bad_residues,

@@ -66,35 +66,19 @@ impl Stage for Stage2Domain {
     }
 
     fn run(&self, _inputs: &[PathBuf], batch: &mut Batch, report: &mut RunReport) -> Result<()> {
-        if report.entries.len() != batch.proteins.len() {
-            return Err(anyhow!(
-                "report entries ({}) do not match proteins ({})",
-                report.entries.len(),
-                batch.proteins.len()
-            ));
-        }
-        if batch.bad_masks.len() != batch.proteins.len() {
-            return Err(anyhow!("missing bad-region masks"));
-        }
+        batch.check_entries(report)?;
+        batch.require_masks()?;
 
-        for idx in 0..batch.proteins.len() {
-            let (graph, stats) = {
-                let mask = batch.bad_masks[idx].clone();
-                let protein = batch.proteins[idx].clone();
-                let graph = batch
-                    .ensure_contact_graph_chain(idx, &protein, &mask, CONTACT_CUTOFF)
-                    .clone();
-                let stats = compute_domain_stats_with_graph(
-                    &protein,
-                    &mask,
-                    &graph,
-                    self.min_domain_residues,
-                    self.min_density,
-                )?;
-                (graph, stats)
-            };
-            let _ = graph;
-            report.entries[idx].stage2_1 = Some(stats);
+        batch.prepare_contact_graphs(CONTACT_CUTOFF);
+        for (item, entry) in batch.items.iter().zip(&mut report.entries) {
+            let stats = compute_domain_stats_with_graph(
+                item.protein(),
+                item.mask(),
+                item.contact_graph(),
+                self.min_domain_residues,
+                self.min_density,
+            )?;
+            entry.stage2_1 = Some(stats);
         }
 
         Ok(())

@@ -1,4 +1,4 @@
-use anyhow::{Result, anyhow};
+use anyhow::Result;
 use serde::Serialize;
 use std::path::PathBuf;
 
@@ -71,28 +71,20 @@ impl Stage for Stage2Secondary {
     }
 
     fn run(&self, _inputs: &[PathBuf], batch: &mut Batch, report: &mut RunReport) -> Result<()> {
-        if report.entries.len() != batch.proteins.len() {
-            return Err(anyhow!(
-                "report entries ({}) do not match proteins ({})",
-                report.entries.len(),
-                batch.proteins.len()
-            ));
-        }
-        if batch.bad_masks.len() != batch.proteins.len() {
-            return Err(anyhow!("missing bad-region masks"));
-        }
+        batch.check_entries(report)?;
+        batch.require_masks()?;
 
-        for idx in 0..batch.proteins.len() {
-            // Assign once into the batch cache; later stages reuse it.
-            let assignment = batch.ensure_secondary(idx);
+        batch.prepare_secondary();
+        for (item, entry) in batch.items.iter().zip(&mut report.entries) {
+            let assignment = item.secondary().expect("secondary assignment prepared");
             let method = assignment.method;
-            let labels = assignment.labels.clone();
-            let protein = &batch.proteins[idx];
-            let mask = &batch.bad_masks[idx];
+            let labels = &assignment.labels;
+            let protein = item.protein();
+            let mask = item.mask();
             let (mut stats, reject_reason) = compute_secondary_stats_with_given_labels(
                 protein,
                 mask,
-                &labels,
+                labels,
                 self.min_helix_len,
                 self.min_strand_len,
                 self.max_loop_fraction,
@@ -102,12 +94,7 @@ impl Stage for Stage2Secondary {
             if stats.ss_method != "none" {
                 stats.ss_method = method.as_str();
             }
-            let entry = &mut report.entries[idx];
             entry.stage2_5 = Some(stats);
-            if batch.secondary_labels.len() != batch.proteins.len() {
-                batch.secondary_labels = vec![None; batch.proteins.len()];
-            }
-            batch.secondary_labels[idx] = Some(labels);
             if let Some(reason) = reject_reason {
                 entry.reject = true;
                 if entry.reject_reason.is_none() {

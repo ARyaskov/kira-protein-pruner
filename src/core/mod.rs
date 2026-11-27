@@ -1,7 +1,8 @@
+mod atom_selection;
 pub mod cell_list;
 pub mod confidence;
-pub mod geom;
 pub mod contact_graph;
+pub mod geom;
 pub mod gyration;
 pub mod input;
 pub mod mmcif;
@@ -12,9 +13,9 @@ pub mod protein;
 pub mod provenance;
 pub mod residues;
 pub mod sasa;
-pub mod stats;
 pub mod short_report;
 pub mod simd;
+pub mod stats;
 
 pub use crate::pipeline::designability::{
     DesignabilityClass, Stage2Designability, Stage2DesignabilityStats,
@@ -58,7 +59,7 @@ pub use confidence::{BColumnKind, ConfidenceProvenance, ConfidenceSource};
 pub use gyration::{ChainGyration, GyrationReport, compute_gyration, expected_rg};
 pub use input::{load_structure, load_structure_with};
 pub use pdb::{ParseStats, load_pdb};
-pub use pipeline::{Batch, Pipeline, RunEntry, RunReport, Stage, FailedInput};
+pub use pipeline::{Batch, FailedInput, Pipeline, RunEntry, RunReport, Stage};
 pub use protein::Protein;
 pub use short_report::{ShortReport, build_short_report, build_short_report_for};
 

@@ -6,9 +6,11 @@ use std::fs::File;
 use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
 
+use crate::core::atom_selection::{Atom, BackboneAtom, Conformers};
 use crate::core::confidence::{
     BColumnProbe, ConfidenceSource, ProbeAccumulator, line_names_experiment, line_names_predictor,
 };
+use crate::core::input::StructureReader;
 use crate::core::pdb::apply_b_column_verdict;
 use crate::core::{ParseStats, Protein};
 
@@ -112,10 +114,26 @@ pub(crate) fn load_mmcif_with_parser(
         }
     };
     let model = structure.models.first().context("mmCIF missing model")?;
+    // kira-mmcif keeps the first entry for each atom name. Re-read the atom
+    // loop with all conformers available when an alternate was retained.
+    if model
+        .chains
+        .iter()
+        .flat_map(|chain| &chain.residues)
+        .flat_map(|residue| &residue.atoms)
+        .any(|atom| atom.altloc.is_some())
+    {
+        return load_mmcif_atom_site(path, source)
+            .context("select alternate locations from the mmCIF atom loop");
+    }
 
     let mut protein = Protein::new();
-    let mut stats = ParseStats::default();
-    stats.residues_total = model.chains.iter().map(|chain| chain.residues.len()).sum();
+    let mut stats = ParseStats {
+        residues_total: model.chains.iter().map(|chain| chain.residues.len()).sum(),
+        reader: Some(StructureReader::MmcifFull),
+        model: Some(model.num),
+        ..Default::default()
+    };
     let (predictor_metadata, experimental_metadata) = mmcif_scan_metadata(path);
     let mut probe = BColumnProbe {
         predictor_metadata,
@@ -305,6 +323,7 @@ fn parse_mmcif_bytes(bytes: &[u8], source: ConfidenceSource) -> Result<(Protein,
     let mut col_alt = None;
     let mut col_model = None;
     let mut col_b = None;
+    let mut col_occupancy = None;
     let mut col_auth_seq = None;
     let mut col_auth_chain = None;
     let mut col_ins = None;
@@ -313,7 +332,10 @@ fn parse_mmcif_bytes(bytes: &[u8], source: ConfidenceSource) -> Result<(Protein,
     let mut chain_labels: Vec<String> = Vec::new();
     let mut chain_order: Vec<u8> = Vec::new();
     let mut residues: HashMap<u8, BTreeMap<i32, ResidueAccum>> = HashMap::new();
-    let mut stats = ParseStats::default();
+    let mut stats = ParseStats {
+        reader: Some(StructureReader::MmcifAtomSite),
+        ..Default::default()
+    };
 
     let mut start = 0usize;
     while start <= bytes.len() {
@@ -355,7 +377,7 @@ fn parse_mmcif_bytes(bytes: &[u8], source: ConfidenceSource) -> Result<(Protein,
             } else {
                 collecting_cols = false;
                 if loop_is_atom_site {
-                    let (group, atom, comp, chain, seq, x, y, z, alt, model, b, auth) =
+                    let (group, atom, comp, chain, seq, x, y, z, alt, model, b, occupancy, auth) =
                         map_atom_site_columns(&cols)?;
                     col_auth_seq = auth.seq;
                     col_auth_chain = auth.chain;
@@ -371,6 +393,7 @@ fn parse_mmcif_bytes(bytes: &[u8], source: ConfidenceSource) -> Result<(Protein,
                     col_alt = alt;
                     col_model = model;
                     col_b = b;
+                    col_occupancy = occupancy;
                 }
             }
         }
@@ -387,7 +410,7 @@ fn parse_mmcif_bytes(bytes: &[u8], source: ConfidenceSource) -> Result<(Protein,
                     tokenize_cif_line_view(trimmed, &mut row_tokens)?;
                     let row_len = cols.len();
                     while row_tokens.len() >= row_len && row_len > 0 {
-                        let row = row_tokens.drain(0..row_len).collect::<Vec<&str>>();
+                        let row = &row_tokens[..row_len];
                         let (
                             col_group,
                             col_atom,
@@ -413,7 +436,7 @@ fn parse_mmcif_bytes(bytes: &[u8], source: ConfidenceSource) -> Result<(Protein,
                             _ => return Err(anyhow::anyhow!("missing _atom_site columns")),
                         };
                         process_atom_site_row(
-                            &row,
+                            row,
                             col_group,
                             col_atom,
                             col_comp,
@@ -425,6 +448,7 @@ fn parse_mmcif_bytes(bytes: &[u8], source: ConfidenceSource) -> Result<(Protein,
                             col_alt,
                             col_model,
                             col_b,
+                            col_occupancy,
                             AuthColumns {
                                 seq: col_auth_seq,
                                 chain: col_auth_chain,
@@ -436,6 +460,7 @@ fn parse_mmcif_bytes(bytes: &[u8], source: ConfidenceSource) -> Result<(Protein,
                             &mut residues,
                             &mut stats,
                         )?;
+                        row_tokens.drain(..row_len);
                     }
                 }
             } else if is_loop_terminator(trimmed) {
@@ -467,7 +492,8 @@ fn parse_mmcif_bytes(bytes: &[u8], source: ConfidenceSource) -> Result<(Protein,
         if let Some(chain_residues) = residues.get(&chain_id) {
             for (seq_id, res) in chain_residues {
                 stats.residues_total += 1;
-                let ca = match res.ca {
+                let [n, ca, c, o] = res.atoms.select();
+                let ca = match ca {
                     Some(ca) => ca,
                     None => {
                         stats.residues_dropped_missing_ca += 1;
@@ -480,25 +506,25 @@ fn parse_mmcif_bytes(bytes: &[u8], source: ConfidenceSource) -> Result<(Protein,
                 protein.ca_z.push(ca.z);
                 protein.b_factor.push(ca.b);
                 let backbone_b = [
-                    res.n.map(|a| a.b).unwrap_or(f32::NAN),
+                    n.map(|a| a.b).unwrap_or(f32::NAN),
                     ca.b,
-                    res.c.map(|a| a.b).unwrap_or(f32::NAN),
-                    res.o.map(|a| a.b).unwrap_or(f32::NAN),
+                    c.map(|a| a.b).unwrap_or(f32::NAN),
+                    o.map(|a| a.b).unwrap_or(f32::NAN),
                 ];
                 probe.record_residue(&backbone_b, &mut acc, ca.b);
 
-                push_atom_or_nan_sel(&mut protein.n_x, &mut protein.n_y, &mut protein.n_z, res.n);
-                if res.n.is_none() {
+                push_atom_or_nan_sel(&mut protein.n_x, &mut protein.n_y, &mut protein.n_z, n);
+                if n.is_none() {
                     stats.missing_n += 1;
                 }
 
-                push_atom_or_nan_sel(&mut protein.c_x, &mut protein.c_y, &mut protein.c_z, res.c);
-                if res.c.is_none() {
+                push_atom_or_nan_sel(&mut protein.c_x, &mut protein.c_y, &mut protein.c_z, c);
+                if c.is_none() {
                     stats.missing_c += 1;
                 }
 
-                push_atom_or_nan_sel(&mut protein.o_x, &mut protein.o_y, &mut protein.o_z, res.o);
-                if res.o.is_none() {
+                push_atom_or_nan_sel(&mut protein.o_x, &mut protein.o_y, &mut protein.o_z, o);
+                if o.is_none() {
                     stats.missing_o += 1;
                 }
 
@@ -559,6 +585,7 @@ fn map_atom_site_columns(
     Option<usize>,
     Option<usize>,
     Option<usize>,
+    Option<usize>,
     AuthColumns,
 )> {
     let mut group = None;
@@ -572,6 +599,7 @@ fn map_atom_site_columns(
     let mut alt = None;
     let mut model = None;
     let mut b = None;
+    let mut occupancy = None;
     let mut auth = AuthColumns::default();
     for (idx, col) in cols.iter().enumerate() {
         match *col {
@@ -586,6 +614,7 @@ fn map_atom_site_columns(
             "_atom_site.label_alt_id" => alt = Some(idx),
             "_atom_site.pdbx_PDB_model_num" => model = Some(idx),
             "_atom_site.B_iso_or_equiv" => b = Some(idx),
+            "_atom_site.occupancy" => occupancy = Some(idx),
             "_atom_site.auth_seq_id" => auth.seq = Some(idx),
             "_atom_site.auth_asym_id" => auth.chain = Some(idx),
             "_atom_site.pdbx_PDB_ins_code" => auth.ins = Some(idx),
@@ -604,6 +633,7 @@ fn map_atom_site_columns(
         alt,
         model,
         b,
+        occupancy,
         auth,
     ))
 }
@@ -630,6 +660,7 @@ fn process_atom_site_row(
     col_alt: Option<usize>,
     col_model: Option<usize>,
     col_b: Option<usize>,
+    col_occupancy: Option<usize>,
     auth: AuthColumns,
     chain_map: &mut HashMap<String, u8>,
     chain_labels: &mut Vec<String>,
@@ -642,30 +673,25 @@ fn process_atom_site_row(
     if group != "ATOM" && !is_hetatm {
         return Ok(());
     }
-    if let Some(idx) = col_model {
-        if row.get(idx).copied().unwrap_or("") != "1" {
-            return Ok(());
-        }
+    let model = col_model
+        .and_then(|idx| row.get(idx))
+        .and_then(|value| value.parse::<i32>().ok())
+        .unwrap_or(1);
+    if *stats.model.get_or_insert(model) != model {
+        return Ok(());
     }
-    let alt_byte = if let Some(idx) = col_alt {
-        let alt = row.get(idx).copied().unwrap_or("");
-        if alt != "." && alt != "A" && alt != "?" {
-            return Ok(());
-        }
-        match alt {
-            "A" => b'A',
-            _ => b' ',
-        }
-    } else {
-        b' '
-    };
+    let alt_byte = col_alt
+        .and_then(|idx| row.get(idx))
+        .filter(|value| **value != "." && **value != "?")
+        .and_then(|value| value.bytes().next())
+        .unwrap_or(b' ');
 
     let atom_name = row.get(col_atom).copied().unwrap_or("");
     let atom_kind = match atom_name {
-        "N" => AtomKind::N,
-        "CA" => AtomKind::CA,
-        "C" => AtomKind::C,
-        "O" => AtomKind::O,
+        "N" => BackboneAtom::N,
+        "CA" => BackboneAtom::Ca,
+        "C" => BackboneAtom::C,
+        "O" => BackboneAtom::O,
         _ => return Ok(()),
     };
     let res_name = row.get(col_comp).copied().unwrap_or("");
@@ -735,20 +761,22 @@ fn process_atom_site_row(
             .and_then(|v| v.bytes().next())
             .unwrap_or(b' ');
     }
-    let atom = AtomSel {
-        alt_loc: alt_byte,
-        x,
-        y,
-        z,
-        b,
-    };
-    match atom_kind {
-        AtomKind::N => pick_atom(&mut entry.n, atom),
-        AtomKind::CA => pick_atom(&mut entry.ca, atom),
-        AtomKind::C => pick_atom(&mut entry.c, atom),
-        AtomKind::O => pick_atom(&mut entry.o, atom),
-    }
-    let _ = stats;
+    let occupancy = col_occupancy
+        .and_then(|idx| row.get(idx))
+        .and_then(|value| value.parse::<f32>().ok())
+        .filter(|value| value.is_finite())
+        .unwrap_or(1.0);
+    entry.atoms.insert(
+        atom_kind,
+        alt_byte,
+        Atom {
+            x,
+            y,
+            z,
+            b,
+            occupancy,
+        },
+    );
     Ok(())
 }
 
@@ -781,45 +809,14 @@ fn tokenize_cif_line_view<'a>(line: &'a str, out: &mut Vec<&'a str>) -> Result<(
     Ok(())
 }
 
-#[derive(Debug, Clone, Copy)]
-enum AtomKind {
-    N,
-    CA,
-    C,
-    O,
-}
-
-#[derive(Debug, Clone, Copy)]
-struct AtomSel {
-    alt_loc: u8,
-    x: f32,
-    y: f32,
-    z: f32,
-    b: f32,
-}
-
 #[derive(Debug, Default)]
 struct ResidueAccum {
     res_name: String,
     /// Any atom of the residue came from a HETATM row.
     hetatm: bool,
-    n: Option<AtomSel>,
-    ca: Option<AtomSel>,
-    c: Option<AtomSel>,
-    o: Option<AtomSel>,
+    atoms: Conformers,
     auth_seq: Option<i32>,
     ins_code: u8,
-}
-
-fn pick_atom(slot: &mut Option<AtomSel>, new_atom: AtomSel) {
-    match slot {
-        None => *slot = Some(new_atom),
-        Some(existing) => {
-            if existing.alt_loc != b'A' && new_atom.alt_loc == b'A' {
-                *slot = Some(new_atom);
-            }
-        }
-    }
 }
 
 fn is_loop_terminator(line: &str) -> bool {
@@ -857,7 +854,7 @@ fn push_atom_or_nan_sel(
     xs: &mut Vec<f32>,
     ys: &mut Vec<f32>,
     zs: &mut Vec<f32>,
-    atom: Option<AtomSel>,
+    atom: Option<Atom>,
 ) {
     if let Some(atom) = atom {
         xs.push(atom.x);

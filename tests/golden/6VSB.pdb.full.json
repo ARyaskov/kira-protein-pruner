@@ -25,6 +25,8 @@
         "missing_c": 0,
         "missing_n": 0,
         "missing_o": 0,
+        "model": 1,
+        "reader": "pdb",
         "residues_dropped_missing_ca": 0,
         "residues_kept": 2905,
         "residues_total": 2905,

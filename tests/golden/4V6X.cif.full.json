@@ -450,6 +450,8 @@
         "missing_c": 0,
         "missing_n": 0,
         "missing_o": 0,
+        "model": 1,
+        "reader": "mmcif-full",
         "residues_dropped_missing_ca": 0,
         "residues_kept": 13338,
         "residues_total": 13338,

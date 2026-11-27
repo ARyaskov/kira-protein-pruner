@@ -4,6 +4,14 @@ use std::path::Path;
 use crate::core::confidence::ConfidenceSource;
 use crate::core::{ParseStats, Protein};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum StructureReader {
+    Pdb,
+    MmcifFull,
+    MmcifAtomSite,
+}
+
 pub fn load_structure<P: AsRef<Path>>(path: P) -> Result<(Protein, ParseStats)> {
     load_structure_with(path, ConfidenceSource::Auto)
 }

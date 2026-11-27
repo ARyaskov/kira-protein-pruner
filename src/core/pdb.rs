@@ -6,6 +6,7 @@ use std::io::{BufRead, BufReader};
 use std::path::Path;
 
 use crate::core::Protein;
+use crate::core::atom_selection::{Atom, BackboneAtom, Conformers};
 use crate::core::confidence::{
     BColumnKind, BColumnProbe, ConfidenceProvenance, ConfidenceSource, ProbeAccumulator,
     is_pdb_header_record, line_names_experiment, line_names_predictor,
@@ -14,6 +15,8 @@ use crate::core::confidence::{
 #[derive(Debug, Clone, Default, serde::Serialize)]
 pub struct ParseStats {
     pub residues_total: usize,
+    pub reader: Option<crate::core::input::StructureReader>,
+    pub model: Option<i32>,
     pub residues_kept: usize,
     pub residues_dropped_missing_ca: usize,
     pub missing_n: usize,
@@ -51,24 +54,12 @@ impl Hash for ResidueKey {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
-struct AtomSel {
-    alt_loc: u8,
-    x: f32,
-    y: f32,
-    z: f32,
-    b: f32,
-}
-
 #[derive(Debug, Default)]
 struct ResidueAccum {
     res_name: String,
     /// Any atom of the residue came from a HETATM record.
     hetatm: bool,
-    n: Option<AtomSel>,
-    ca: Option<AtomSel>,
-    c: Option<AtomSel>,
-    o: Option<AtomSel>,
+    atoms: Conformers,
 }
 
 pub fn load_pdb<P: AsRef<Path>>(path: P) -> Result<(Protein, ParseStats)> {
@@ -94,8 +85,24 @@ pub fn load_pdb_with<P: AsRef<Path>>(
     let mut predictor_metadata = false;
     let mut experimental_metadata = false;
 
+    let mut model = None;
     for line in reader.lines() {
         let line = line?;
+        if line.starts_with("MODEL ") {
+            if model.is_some() {
+                break;
+            }
+            model = Some(
+                line[6..]
+                    .trim()
+                    .parse::<i32>()
+                    .context("invalid PDB MODEL serial")?,
+            );
+            continue;
+        }
+        if line.starts_with("ENDMDL") && model.is_some() {
+            break;
+        }
         let is_atom = line.starts_with("ATOM  ");
         let is_hetatm = line.starts_with("HETATM");
         if !is_atom && !is_hetatm {
@@ -110,11 +117,14 @@ pub fn load_pdb_with<P: AsRef<Path>>(
             continue;
         }
 
-        let atom_name = slice_trim(&line, 12, 16);
-        let atom_name = atom_name.trim();
-        if atom_name != "N" && atom_name != "CA" && atom_name != "C" && atom_name != "O" {
-            continue;
-        }
+        let kind = match slice_trim(&line, 12, 16) {
+            "N" => BackboneAtom::N,
+            "CA" => BackboneAtom::Ca,
+            "C" => BackboneAtom::C,
+            "O" => BackboneAtom::O,
+            _ => continue,
+        };
+        model.get_or_insert(1);
 
         let res_name = slice_trim(&line, 17, 20);
         let res_name = res_name.trim().to_ascii_uppercase();
@@ -130,7 +140,9 @@ pub fn load_pdb_with<P: AsRef<Path>>(
         } else {
             let count = chain_label_to_id.len();
             if count >= 256 {
-                anyhow::bail!("PDB has more than 256 distinct chains; raise Protein::chain_id width to u16");
+                anyhow::bail!(
+                    "PDB has more than 256 distinct chains; raise Protein::chain_id width to u16"
+                );
             }
             let id = count as u8;
             chain_label_to_id.insert(raw_chain, id);
@@ -173,12 +185,17 @@ pub fn load_pdb_with<P: AsRef<Path>>(
         };
 
         let alt_loc = line.as_bytes().get(16).copied().unwrap_or(b' ');
-        let atom = AtomSel {
-            alt_loc,
+        let occupancy = slice_trim(&line, 54, 60)
+            .parse::<f32>()
+            .ok()
+            .filter(|x| x.is_finite())
+            .unwrap_or(1.0);
+        let atom = Atom {
             x,
             y,
             z,
             b,
+            occupancy,
         };
         let res = &mut residues[idx];
         if is_hetatm {
@@ -188,18 +205,16 @@ pub fn load_pdb_with<P: AsRef<Path>>(
             res.res_name = res_name;
         }
 
-        match atom_name {
-            "N" => pick_atom(&mut res.n, atom),
-            "CA" => pick_atom(&mut res.ca, atom),
-            "C" => pick_atom(&mut res.c, atom),
-            "O" => pick_atom(&mut res.o, atom),
-            _ => {}
-        }
+        res.atoms.insert(kind, alt_loc, atom);
     }
 
     let mut protein = Protein::new();
-    let mut stats = ParseStats::default();
-    stats.residues_total = order.len();
+    let mut stats = ParseStats {
+        residues_total: order.len(),
+        reader: Some(crate::core::input::StructureReader::Pdb),
+        model,
+        ..Default::default()
+    };
     let mut probe = BColumnProbe {
         predictor_metadata,
         experimental_metadata,
@@ -212,7 +227,8 @@ pub fn load_pdb_with<P: AsRef<Path>>(
             Some(res) => res,
             None => continue,
         };
-        let ca = match res.ca {
+        let [n, ca, c, o] = res.atoms.select();
+        let ca = match ca {
             Some(ca) => ca,
             None => {
                 stats.residues_dropped_missing_ca += 1;
@@ -225,10 +241,10 @@ pub fn load_pdb_with<P: AsRef<Path>>(
         protein.ca_z.push(ca.z);
         protein.b_factor.push(ca.b);
         let backbone_b = [
-            res.n.map(|a| a.b).unwrap_or(f32::NAN),
+            n.map(|a| a.b).unwrap_or(f32::NAN),
             ca.b,
-            res.c.map(|a| a.b).unwrap_or(f32::NAN),
-            res.o.map(|a| a.b).unwrap_or(f32::NAN),
+            c.map(|a| a.b).unwrap_or(f32::NAN),
+            o.map(|a| a.b).unwrap_or(f32::NAN),
         ];
         probe.record_residue(&backbone_b, &mut acc, ca.b);
 
@@ -236,10 +252,10 @@ pub fn load_pdb_with<P: AsRef<Path>>(
             &mut protein.n_x,
             &mut protein.n_y,
             &mut protein.n_z,
-            res.n.is_some(),
-            res.n,
+            n.is_some(),
+            n,
         );
-        if res.n.is_none() {
+        if n.is_none() {
             stats.missing_n += 1;
         }
 
@@ -247,10 +263,10 @@ pub fn load_pdb_with<P: AsRef<Path>>(
             &mut protein.c_x,
             &mut protein.c_y,
             &mut protein.c_z,
-            res.c.is_some(),
-            res.c,
+            c.is_some(),
+            c,
         );
-        if res.c.is_none() {
+        if c.is_none() {
             stats.missing_c += 1;
         }
 
@@ -258,10 +274,10 @@ pub fn load_pdb_with<P: AsRef<Path>>(
             &mut protein.o_x,
             &mut protein.o_y,
             &mut protein.o_z,
-            res.o.is_some(),
-            res.o,
+            o.is_some(),
+            o,
         );
-        if res.o.is_none() {
+        if o.is_none() {
             stats.missing_o += 1;
         }
 
@@ -306,7 +322,13 @@ pub(crate) fn apply_b_column_verdict(
             protein
                 .b_factor
                 .iter()
-                .map(|b| if b.is_finite() { b * verdict.scale } else { f32::NAN })
+                .map(|b| {
+                    if b.is_finite() {
+                        b * verdict.scale
+                    } else {
+                        f32::NAN
+                    }
+                })
                 .collect(),
         ),
         BColumnKind::BFactor | BColumnKind::Absent => None,
@@ -322,23 +344,12 @@ fn slice_trim<'a>(line: &'a str, start: usize, end: usize) -> &'a str {
     }
 }
 
-fn pick_atom(slot: &mut Option<AtomSel>, new_atom: AtomSel) {
-    match slot {
-        None => *slot = Some(new_atom),
-        Some(existing) => {
-            if existing.alt_loc != b'A' && new_atom.alt_loc == b'A' {
-                *slot = Some(new_atom);
-            }
-        }
-    }
-}
-
 fn push_atom_or_nan(
     xs: &mut Vec<f32>,
     ys: &mut Vec<f32>,
     zs: &mut Vec<f32>,
     present: bool,
-    atom: Option<AtomSel>,
+    atom: Option<Atom>,
 ) {
     if present {
         if let Some(atom) = atom {

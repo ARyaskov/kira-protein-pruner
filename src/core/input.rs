@@ -91,3 +91,22 @@ pub(crate) fn read_source_text(path: &Path) -> Result<String> {
         .with_context(|| format!("read {}", path.display()))?;
     Ok(text)
 }
+
+pub(crate) fn validate_coordinates(
+    xyz: [f32; 3],
+    model: i32,
+    chain: &str,
+    residue: i32,
+    insertion: Option<u8>,
+    atom: &str,
+) -> Result<()> {
+    if !xyz.into_iter().all(f32::is_finite) {
+        let insertion = insertion
+            .filter(|&code| code != b' ')
+            .map_or(String::new(), |code| char::from(code).to_string());
+        anyhow::bail!(
+            "non-finite coordinates in model {model}, chain {chain:?}, residue {residue}{insertion}, atom {atom}"
+        );
+    }
+    Ok(())
+}

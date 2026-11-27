@@ -114,3 +114,35 @@ fn pdb_reader_accepts_hybrid36_and_honors_ter() {
     assert_ne!(protein.chain_id[0], protein.chain_id[1]);
     assert!(!protein.is_sequential(0));
 }
+
+#[test]
+fn nonfinite_atom_coordinates_fail_with_identity_in_all_readers() {
+    let tmp = tempfile::tempdir().unwrap();
+    let pdb = tmp.path().join("bad.pdb");
+    let cif = tmp.path().join("bad.cif");
+    std::fs::write(
+        &pdb,
+        "ATOM      1  CA  ALA A  52         NaN   0.000   0.000  1.00  0.00           C\n",
+    )
+    .unwrap();
+    let source = include_str!("data/interoperability/polymer.cif").replace("24.125", "NaN");
+    std::fs::write(&cif, source).unwrap();
+    for (path, parser) in [
+        (&pdb, MmcifParser::Auto),
+        (&cif, MmcifParser::Full),
+        (&cif, MmcifParser::AtomSite),
+    ] {
+        let error = load_structure_with_parser(path, ConfidenceSource::BFactor, parser)
+            .unwrap_err()
+            .to_string();
+        for expected in [
+            "non-finite coordinates",
+            "model",
+            "chain",
+            "residue 52",
+            "atom CA",
+        ] {
+            assert!(error.contains(expected), "{parser}: {error}");
+        }
+    }
+}

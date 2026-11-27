@@ -165,6 +165,14 @@ pub(crate) fn load_mmcif_with_parser(
             let mut o = None;
 
             for atom in &residue.atoms {
+                crate::core::input::validate_coordinates(
+                    [atom.x, atom.y, atom.z],
+                    model.num,
+                    chain.id.as_str(),
+                    residue.auth_seq_id.or(residue.seq_id).unwrap_or_default(),
+                    residue.ins_code,
+                    atom.name.as_str(),
+                )?;
                 match atom.name {
                     AtomName::N => n = Some(atom),
                     AtomName::CA => ca = Some(atom),
@@ -241,7 +249,7 @@ pub(crate) fn load_mmcif_with_parser(
     probe.finish(&acc);
     stats.confidence = apply_b_column_verdict(&mut protein, source, &probe);
 
-    crate::core::pdb::normalize_by_ca(&mut protein);
+    crate::core::pdb::normalize_by_ca(&mut protein)?;
     protein.populate_cb();
 
     protein.check_invariants()?;
@@ -554,7 +562,7 @@ fn parse_mmcif_bytes(bytes: &[u8], source: ConfidenceSource) -> Result<(Protein,
     probe.finish(&acc);
     stats.confidence = apply_b_column_verdict(&mut protein, source, &probe);
 
-    crate::core::pdb::normalize_by_ca(&mut protein);
+    crate::core::pdb::normalize_by_ca(&mut protein)?;
     protein.populate_cb();
 
     protein.check_invariants()?;
@@ -719,6 +727,23 @@ fn process_atom_site_row(
         Some(value) => value,
         None => return Ok(()),
     };
+    let auth_seq = auth
+        .seq
+        .and_then(|idx| row.get(idx))
+        .and_then(|value| value.parse::<i32>().ok());
+    let insertion = auth
+        .ins
+        .and_then(|idx| row.get(idx))
+        .filter(|value| **value != "." && **value != "?")
+        .and_then(|value| value.bytes().next());
+    crate::core::input::validate_coordinates(
+        [x, y, z],
+        model,
+        chain_label,
+        auth_seq.unwrap_or(seq_id),
+        insertion,
+        atom_name,
+    )?;
     let b = col_b
         .and_then(|idx| row.get(idx).copied())
         .and_then(|v| v.parse::<f32>().ok())
@@ -756,16 +781,8 @@ fn process_atom_site_row(
     }
     if entry.res_name.is_empty() {
         entry.res_name = res_name.to_string();
-        entry.auth_seq = auth
-            .seq
-            .and_then(|idx| row.get(idx).copied())
-            .and_then(|v| v.parse::<i32>().ok());
-        entry.ins_code = auth
-            .ins
-            .and_then(|idx| row.get(idx).copied())
-            .filter(|v| *v != "." && *v != "?")
-            .and_then(|v| v.bytes().next())
-            .unwrap_or(b' ');
+        entry.auth_seq = auth_seq;
+        entry.ins_code = insertion.unwrap_or(b' ');
     }
     let occupancy = col_occupancy
         .and_then(|idx| row.get(idx))

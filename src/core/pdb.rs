@@ -177,6 +177,15 @@ pub fn load_pdb_with<P: AsRef<Path>>(
             None => continue,
         };
 
+        crate::core::input::validate_coordinates(
+            [x, y, z],
+            model.unwrap_or(1),
+            &chain_labels[usize::from(chain_id)],
+            res_seq,
+            Some(ins_code),
+            slice_trim(&line, 12, 16),
+        )?;
+
         let key = ResidueKey {
             chain_id,
             res_seq,
@@ -309,7 +318,7 @@ pub fn load_pdb_with<P: AsRef<Path>>(
     probe.finish(&acc);
     stats.confidence = apply_b_column_verdict(&mut protein, source, &probe);
 
-    normalize_by_ca(&mut protein);
+    normalize_by_ca(&mut protein)?;
     protein.populate_cb();
 
     protein.check_invariants()?;
@@ -391,9 +400,9 @@ fn push_atom_or_nan(
     zs.push(f32::NAN);
 }
 
-pub(crate) fn normalize_by_ca(protein: &mut Protein) {
+pub(crate) fn normalize_by_ca(protein: &mut Protein) -> Result<()> {
     if protein.n_res == 0 {
-        return;
+        return Ok(());
     }
     let mut sum_x = 0.0f32;
     let mut sum_y = 0.0f32;
@@ -407,24 +416,34 @@ pub(crate) fn normalize_by_ca(protein: &mut Protein) {
     let mean_x = sum_x * inv;
     let mean_y = sum_y * inv;
     let mean_z = sum_z * inv;
+    anyhow::ensure!(
+        [mean_x, mean_y, mean_z].into_iter().all(f32::is_finite),
+        "coordinate center exceeds f32 range"
+    );
     protein.center_offset = [mean_x, mean_y, mean_z];
 
-    center_coords(&mut protein.ca_x, mean_x);
-    center_coords(&mut protein.ca_y, mean_y);
-    center_coords(&mut protein.ca_z, mean_z);
-    center_coords(&mut protein.n_x, mean_x);
-    center_coords(&mut protein.n_y, mean_y);
-    center_coords(&mut protein.n_z, mean_z);
-    center_coords(&mut protein.c_x, mean_x);
-    center_coords(&mut protein.c_y, mean_y);
-    center_coords(&mut protein.c_z, mean_z);
-    center_coords(&mut protein.o_x, mean_x);
-    center_coords(&mut protein.o_y, mean_y);
-    center_coords(&mut protein.o_z, mean_z);
+    center_coords(&mut protein.ca_x, mean_x)?;
+    center_coords(&mut protein.ca_y, mean_y)?;
+    center_coords(&mut protein.ca_z, mean_z)?;
+    center_coords(&mut protein.n_x, mean_x)?;
+    center_coords(&mut protein.n_y, mean_y)?;
+    center_coords(&mut protein.n_z, mean_z)?;
+    center_coords(&mut protein.c_x, mean_x)?;
+    center_coords(&mut protein.c_y, mean_y)?;
+    center_coords(&mut protein.c_z, mean_z)?;
+    center_coords(&mut protein.o_x, mean_x)?;
+    center_coords(&mut protein.o_y, mean_y)?;
+    center_coords(&mut protein.o_z, mean_z)?;
+    Ok(())
 }
 
-fn center_coords(coords: &mut Vec<f32>, mean: f32) {
+fn center_coords(coords: &mut [f32], mean: f32) -> Result<()> {
     for value in coords.iter_mut() {
         *value -= mean;
+        anyhow::ensure!(
+            !value.is_infinite(),
+            "centered coordinate exceeds f32 range"
+        );
     }
+    Ok(())
 }

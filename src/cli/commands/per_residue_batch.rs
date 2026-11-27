@@ -12,9 +12,9 @@
 use anyhow::{Context, Result};
 use rayon::prelude::*;
 use std::fs::File;
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::cli::args::PerResidueBatchArgs;
 use crate::core::load_structure;
@@ -56,46 +56,76 @@ fn per_residue_batch(args: PerResidueBatchArgs) -> Result<()> {
             .map(PathBuf::as_path)
             .chain([args.input_list.as_path()]),
     )?;
-    super::output::write_atomic(&args.output_tsv, |mut out| {
-        per_residue::write_tsv_header(&mut out, true)?;
+    let profile = crate::core::stats::enabled();
+    let ((features, tsv), writes) =
+        super::output::write_atomic_measured(&args.output_tsv, profile, |mut out| {
+            let mut features = Duration::ZERO;
+            let mut tsv = Duration::ZERO;
+            let start_tsv = profile.then(Instant::now);
+            per_residue::write_tsv_header(&mut out, true)?;
+            if let Some(start) = start_tsv {
+                tsv += start.elapsed();
+            }
 
-        let mut input_ids = super::run_inputs::InputIds::default();
-        let mut done = 0;
-        let mut ok = 0;
-        let mut errors = 0;
-        let mut total_rows = 0;
-        let chunk_size = rayon::current_num_threads().max(1) * 2;
-        for paths in paths.chunks(chunk_size) {
-            let results: Vec<_> = paths
-                .par_iter()
-                .map(|path| process_one(path, &opts, args.max_input_bytes))
-                .collect();
-            for (path, result) in paths.iter().zip(results) {
-                let id = input_ids.assign(path);
-                done += 1;
-                match result {
-                    Ok(rows) => {
-                        per_residue::write_tsv_rows(&mut out, &rows, Some(&id))?;
-                        total_rows += rows.len();
-                        ok += 1;
-                    }
-                    Err(error) => {
-                        eprintln!("skipping {}: {error:#}", path.display());
-                        errors += 1;
-                    }
+            let mut input_ids = super::run_inputs::InputIds::default();
+            let mut done = 0;
+            let mut ok = 0;
+            let mut errors = 0;
+            let mut total_rows = 0;
+            let chunk_size = rayon::current_num_threads().max(1) * 2;
+            for paths in paths.chunks(chunk_size) {
+                let start_features = profile.then(Instant::now);
+                let results: Vec<_> = paths
+                    .par_iter()
+                    .map(|path| process_one(path, &opts, args.max_input_bytes))
+                    .collect();
+                if let Some(start) = start_features {
+                    features += start.elapsed();
                 }
-                if done % progress_every == 0 || done == total {
-                    eprintln!("  {done:>6}/{total} ok={ok} err={errors}");
+                for (path, result) in paths.iter().zip(results) {
+                    let id = input_ids.assign(path);
+                    done += 1;
+                    match result {
+                        Ok(rows) => {
+                            let start_tsv = profile.then(Instant::now);
+                            per_residue::write_tsv_rows(&mut out, &rows, Some(&id))?;
+                            if let Some(start) = start_tsv {
+                                tsv += start.elapsed();
+                            }
+                            total_rows += rows.len();
+                            ok += 1;
+                        }
+                        Err(error) => {
+                            eprintln!("skipping {}: {error:#}", path.display());
+                            errors += 1;
+                        }
+                    }
+                    if done % progress_every == 0 || done == total {
+                        eprintln!("  {done:>6}/{total} ok={ok} err={errors}");
+                    }
                 }
             }
-        }
+            eprintln!(
+                "Wrote {total_rows} residue rows for {ok} proteins in {:.1}s ({errors} errors).",
+                start.elapsed().as_secs_f64()
+            );
+            anyhow::ensure!(ok > 0 || errors == 0, "no input could be processed");
+            if profile {
+                let start = Instant::now();
+                out.flush()?;
+                tsv += start.elapsed();
+            }
+            Ok((features, tsv))
+        })?;
+    if profile {
         eprintln!(
-            "Wrote {total_rows} residue rows for {ok} proteins in {:.1}s ({errors} errors).",
-            start.elapsed().as_secs_f64()
+            "per_residue_batch: features_ms={:.3} tsv_format_ms={:.3} file_write_ms={:.3}",
+            features.as_secs_f64() * 1000.0,
+            tsv.saturating_sub(writes).as_secs_f64() * 1000.0,
+            writes.as_secs_f64() * 1000.0,
         );
-        anyhow::ensure!(ok > 0 || errors == 0, "no input could be processed");
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 fn process_one(

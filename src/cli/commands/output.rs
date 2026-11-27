@@ -1,6 +1,7 @@
 use anyhow::{Context, Result, ensure};
 use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 fn resolved(path: &Path) -> io::Result<PathBuf> {
     match path.canonicalize() {
@@ -52,16 +53,51 @@ pub(super) fn check_paths<'a>(
     Ok(())
 }
 
+pub(super) struct FileWrites<'a> {
+    file: &'a mut std::fs::File,
+    elapsed: Option<&'a mut Duration>,
+}
+
+impl Write for FileWrites<'_> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        if let Some(elapsed) = &mut self.elapsed {
+            let start = Instant::now();
+            let result = self.file.write(buf);
+            **elapsed += start.elapsed();
+            result
+        } else {
+            self.file.write(buf)
+        }
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.file.flush()
+    }
+}
+
 pub(super) fn write_atomic<T>(
     path: &Path,
-    write: impl FnOnce(&mut BufWriter<&mut std::fs::File>) -> Result<T>,
+    write: impl FnOnce(&mut BufWriter<FileWrites<'_>>) -> Result<T>,
 ) -> Result<T> {
+    write_atomic_measured(path, false, write).map(|(value, _)| value)
+}
+
+pub(super) fn write_atomic_measured<T>(
+    path: &Path,
+    measure: bool,
+    write: impl FnOnce(&mut BufWriter<FileWrites<'_>>) -> Result<T>,
+) -> Result<(T, Duration)> {
     let destination = resolved(path)?;
     let mut temporary =
         tempfile::NamedTempFile::new_in(destination.parent().context("output has no parent")?)
             .with_context(|| format!("create temporary output for {}", path.display()))?;
+    let mut elapsed = Duration::ZERO;
     let value = {
-        let mut out = BufWriter::with_capacity(1024 * 1024, temporary.as_file_mut());
+        let file = FileWrites {
+            file: temporary.as_file_mut(),
+            elapsed: measure.then_some(&mut elapsed),
+        };
+        let mut out = BufWriter::with_capacity(1024 * 1024, file);
         let value = write(&mut out)?;
         out.flush()?;
         value
@@ -69,5 +105,5 @@ pub(super) fn write_atomic<T>(
     temporary
         .persist(&destination)
         .with_context(|| format!("publish output {}", path.display()))?;
-    Ok(value)
+    Ok((value, elapsed))
 }

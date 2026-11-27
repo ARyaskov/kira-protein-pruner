@@ -2,7 +2,11 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail, ensure};
-use serde_json::Value;
+use serde::{
+    Deserialize, Deserializer,
+    de::{DeserializeSeed, Error, SeqAccess, Visitor},
+};
+use serde_json::{Value, value::RawValue};
 
 use super::modelcif::{field, label_indices};
 use crate::core::{Protein, cif_tables::visit_category};
@@ -118,65 +122,146 @@ fn project_atom_scores(
 }
 
 pub(crate) fn read_pae(path: &Path, protein: &Protein) -> Result<PAE> {
-    let mut json = read_json(path)?;
-    if let Some(items) = json.as_array_mut()
-        && items.len() == 1
-        && items[0].is_object()
-    {
-        json = items.pop().expect("one object");
-    }
+    let start = crate::core::stats::enabled().then(std::time::Instant::now);
+    let document = crate::core::input::read_source_text(path)?;
+    let text = document.trim_start();
+    let (matrix, projection) = match text.strip_prefix('[') {
+        Some(inner) if inner.trim_start().starts_with('{') => {
+            let [wrapper]: [PaeEnvelope<'_>; 1] = serde_json::from_str(text)?;
+            wrapper.matrix(protein)?
+        }
+        Some(_) => (text, None),
+        None => serde_json::from_str::<PaeEnvelope<'_>>(text)?.matrix(protein)?,
+    };
 
-    let (matrix, projection) = if json.is_array() {
-        (json, None)
+    let mut lookup = Vec::new();
+    let source_size = if let Some((size, indices)) = projection {
+        lookup.resize(size, None);
+        for (retained, source) in indices.into_iter().enumerate() {
+            lookup[source] = Some(retained);
+        }
+        size
     } else {
-        let (_, matrix) = take_field(&mut json, &["pae", "predicted_aligned_error"])
+        protein.n_res
+    };
+    let mut decoder = serde_json::Deserializer::from_str(matrix);
+    let pae = PaeMatrix {
+        source_size,
+        retained_size: protein.n_res,
+        projection: (!lookup.is_empty()).then_some(lookup.as_slice()),
+    }
+    .deserialize(&mut decoder)?;
+    decoder.end()?;
+    if let Some(start) = start {
+        eprintln!(
+            "pae_import: {:.3} ms ({source_size} source positions, {} retained)",
+            start.elapsed().as_secs_f64() * 1000.0,
+            pae.n
+        );
+    }
+    Ok(pae)
+}
+
+#[derive(Deserialize)]
+struct PaeEnvelope<'a> {
+    #[serde(borrow)]
+    pae: Option<&'a RawValue>,
+    #[serde(borrow)]
+    predicted_aligned_error: Option<&'a RawValue>,
+    token_chain_ids: Option<Value>,
+    token_res_ids: Option<Value>,
+}
+
+impl<'a> PaeEnvelope<'a> {
+    fn matrix(self, protein: &Protein) -> Result<(&'a str, Option<(usize, Vec<usize>)>)> {
+        let raw = self
+            .pae
+            .or(self.predicted_aligned_error)
             .context("unsupported PAE JSON; expected pae or predicted_aligned_error")?;
-        let chains = json.get("token_chain_ids");
-        let sequences = json.get("token_res_ids");
-        let projection = match (chains, sequences) {
-            (Some(chains), Some(sequences)) => Some(token_projection(chains, sequences, protein)?),
+        let projection = match (self.token_chain_ids, self.token_res_ids) {
+            (Some(chains), Some(sequences)) => {
+                Some(token_projection(&chains, &sequences, protein)?)
+            }
             (None, None) => None,
             _ => bail!("PAE token mapping requires both token_chain_ids and token_res_ids"),
         };
-        (matrix, projection)
-    };
-    let matrix: Vec<Vec<f32>> =
-        serde_json::from_value(matrix).context("PAE must be a numeric matrix")?;
-    let n = matrix.len();
-    ensure!(
-        n > 0 && matrix.iter().all(|row| row.len() == n),
-        "PAE must be a nonempty square matrix"
-    );
-    ensure!(
-        matrix
-            .iter()
-            .flatten()
-            .all(|value| value.is_finite() && *value >= 0.0),
-        "PAE must contain finite nonnegative values"
-    );
-    if let Some((token_count, indices)) = projection {
-        ensure!(
-            token_count == n,
-            "PAE dimension {n} does not match {token_count} token IDs"
-        );
-        let mut values = Vec::with_capacity(protein.n_res * protein.n_res);
-        for &i in &indices {
-            values.extend(indices.iter().map(|&j| matrix[i][j]));
+        Ok((raw.get(), projection))
+    }
+}
+
+/// Decode one source row at a time, retaining only the requested matrix.
+struct PaeMatrix<'a> {
+    source_size: usize,
+    retained_size: usize,
+    projection: Option<&'a [Option<usize>]>,
+}
+
+impl<'de> DeserializeSeed<'de> for PaeMatrix<'_> {
+    type Value = PAE;
+
+    fn deserialize<D: Deserializer<'de>>(self, decoder: D) -> Result<PAE, D::Error> {
+        decoder.deserialize_seq(self)
+    }
+}
+
+impl<'de> Visitor<'de> for PaeMatrix<'_> {
+    type Value = PAE;
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            formatter,
+            "a square {} by {} PAE matrix",
+            self.source_size, self.source_size
+        )
+    }
+
+    fn visit_seq<S: SeqAccess<'de>>(self, mut rows: S) -> Result<PAE, S::Error> {
+        let n = self.retained_size;
+        let capacity = n
+            .checked_mul(n)
+            .ok_or_else(|| S::Error::custom("PAE size overflow"))?;
+        let mut values = Vec::new();
+        if self.projection.is_some() {
+            values
+                .try_reserve_exact(capacity)
+                .map_err(S::Error::custom)?;
+            values.resize(capacity, 0.0);
         }
-        Ok(PAE {
-            n: protein.n_res,
-            values,
-        })
-    } else {
-        ensure!(
-            n == protein.n_res,
-            "PAE dimension {n} does not match {} retained residues",
-            protein.n_res
-        );
-        Ok(PAE {
-            n,
-            values: matrix.into_iter().flatten().collect(),
-        })
+
+        let mut i = 0;
+        while let Some(row) = rows.next_element::<Vec<f32>>()? {
+            if i >= self.source_size || row.len() != self.source_size {
+                return Err(S::Error::custom(format!(
+                    "PAE expected {} rows and columns",
+                    self.source_size
+                )));
+            }
+            if !row.iter().all(|&value| value.is_finite() && value >= 0.0) {
+                return Err(S::Error::custom(
+                    "PAE must contain finite nonnegative values",
+                ));
+            }
+            if let Some(projection) = self.projection {
+                if let Some(target) = projection[i] {
+                    for (&column, value) in projection.iter().zip(row) {
+                        if let Some(column) = column {
+                            values[target * n + column] = value;
+                        }
+                    }
+                }
+            } else {
+                values.try_reserve(row.len()).map_err(S::Error::custom)?;
+                values.extend(row);
+            }
+            i += 1;
+        }
+        if i == 0 || i != self.source_size {
+            return Err(S::Error::custom(format!(
+                "PAE expected {} rows, got {i}",
+                self.source_size
+            )));
+        }
+        Ok(PAE { n, values })
     }
 }
 
@@ -245,4 +330,25 @@ fn take_field(json: &mut Value, keys: &[&'static str]) -> Option<(&'static str, 
     let object = json.as_object_mut()?;
     keys.iter()
         .find_map(|&key| object.remove(key).map(|value| (key, value)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn projected_matrix_keeps_direction_and_checks_discarded_rows() {
+        let parse = |json: &str| {
+            PaeMatrix {
+                source_size: 3,
+                retained_size: 2,
+                projection: Some(&[Some(1), None, Some(0)]),
+            }
+            .deserialize(&mut serde_json::Deserializer::from_str(json))
+        };
+        let projected = parse("[[0,1,2],[3,4,5],[6,7,8]]").unwrap();
+        assert_eq!(projected.values, [8.0, 6.0, 2.0, 0.0]);
+        assert!(parse("[[0,1,2],[3,-4,5],[6,7,8]]").is_err());
+        assert!(parse("[[0,1,2],[3,4],[6,7,8]]").is_err());
+    }
 }

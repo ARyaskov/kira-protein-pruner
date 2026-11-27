@@ -866,6 +866,10 @@ golden files; review that diff as part of the change.
 
 - `KIRA_PROTEIN_PRUNER_STATS=1` prints per-stage timing in milliseconds, with
   per-filter lines under the geometry stage.
+  PAE import timing covers reading, decoding and residue projection.
+  In `per-residue-batch`, timings show wall time for parallel loading and
+  feature computation, TSV formatting, and file writes. File write time
+  measures calls to the filesystem and can include OS buffering.
 - `KIRA_PROTEIN_PRUNER_NO_SIMD=1` runs the scalar code at every vector
   dispatch point; for comparing kernels on one machine.
 - `KIRA_BT_TIMING=1` prints total execution time.

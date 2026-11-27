@@ -1,6 +1,8 @@
 use crate::core::input::load_structure_with_parser;
 use crate::core::mmcif::{self, MmcifParser};
-use anyhow::Result;
+use crate::pipeline::structure_confidence::import::{read_pae, read_plddt};
+use crate::pipeline::structure_confidence::modelcif::read_modelcif;
+use anyhow::{Context, Result, ensure};
 use rayon::prelude::*;
 use std::path::PathBuf;
 
@@ -9,6 +11,9 @@ use crate::core::{Batch, ConfidenceSource, FailedInput, RunEntry, RunReport, Sta
 pub struct Stage0Parse {
     confidence_source: ConfidenceSource,
     mmcif_parser: Option<MmcifParser>,
+    confidence_json: Option<PathBuf>,
+    pae_json: Option<PathBuf>,
+    modelcif_metrics: Option<PathBuf>,
 }
 
 impl Stage0Parse {
@@ -16,6 +21,9 @@ impl Stage0Parse {
         Self {
             confidence_source: ConfidenceSource::Auto,
             mmcif_parser: None,
+            confidence_json: None,
+            pae_json: None,
+            modelcif_metrics: None,
         }
     }
 
@@ -25,11 +33,23 @@ impl Stage0Parse {
         Self {
             confidence_source,
             mmcif_parser: None,
+            confidence_json: None,
+            pae_json: None,
+            modelcif_metrics: None,
         }
     }
 
     pub fn with_mmcif_parser(mut self, parser: MmcifParser) -> Self {
         self.mmcif_parser = Some(parser);
+        self
+    }
+    pub fn with_confidence_files(mut self, plddt: Option<PathBuf>, pae: Option<PathBuf>) -> Self {
+        self.confidence_json = plddt;
+        self.pae_json = pae;
+        self
+    }
+    pub fn with_modelcif_metrics(mut self, metrics: Option<PathBuf>) -> Self {
+        self.modelcif_metrics = metrics;
         self
     }
 }
@@ -45,13 +65,51 @@ impl Stage for Stage0Parse {
         // reported under `failed` and leaves the batch; the others carry on.
         // With one input the failure is still an error, so a single bad
         // file cannot produce an empty but successful report.
+        ensure!(
+            inputs.len() == 1
+                || (self.confidence_json.is_none()
+                    && self.pae_json.is_none()
+                    && self.modelcif_metrics.is_none()),
+            "explicit confidence files require a single input structure"
+        );
         let source = self.confidence_source;
         let parser = self.mmcif_parser.unwrap_or_else(mmcif::parser);
         let parsed: Vec<Result<_, String>> = inputs
             .par_iter()
-            .map(|path| {
-                match std::panic::catch_unwind(|| load_structure_with_parser(path, source, parser))
-                {
+            .map(|input| {
+                match std::panic::catch_unwind(|| {
+                    let (mut protein, mut stats) =
+                        load_structure_with_parser(input, source, parser)?;
+                    let model = stats.model.unwrap_or(1);
+                    let mut pae = None;
+                    if let Some(path) = &self.modelcif_metrics {
+                        let (plddt, paired) = read_modelcif(path, &protein, model)
+                            .with_context(|| format!("read ModelCIF metrics {}", path.display()))?;
+                        if let Some(plddt) = plddt {
+                            protein.plddt = Some(plddt);
+                            stats.plddt_file = Some(path.to_string_lossy().into_owned());
+                        }
+                        if paired.is_some() {
+                            stats.pae_file = Some(path.to_string_lossy().into_owned());
+                            pae = paired;
+                        }
+                    }
+                    if let Some(path) = &self.confidence_json {
+                        protein.plddt = Some(
+                            read_plddt(path, &protein, input, model)
+                                .with_context(|| format!("read pLDDT {}", path.display()))?,
+                        );
+                        stats.plddt_file = Some(path.to_string_lossy().into_owned());
+                    }
+                    if let Some(path) = &self.pae_json {
+                        stats.pae_file = Some(path.to_string_lossy().into_owned());
+                        pae = Some(
+                            read_pae(path, &protein)
+                                .with_context(|| format!("read PAE {}", path.display()))?,
+                        );
+                    }
+                    Ok::<_, anyhow::Error>((protein, stats, pae))
+                }) {
                     Ok(Ok(loaded)) => Ok(loaded),
                     Ok(Err(err)) => Err(format!("{err:#}")),
                     Err(payload) => Err(format!("parser panicked: {}", panic_message(&payload))),
@@ -64,7 +122,7 @@ impl Stage for Stage0Parse {
             anyhow::bail!("{}: {err}", inputs[0].display());
         }
         for (path, result) in inputs.iter().zip(parsed) {
-            let (protein, stats) = match result {
+            let (protein, stats, pae) = match result {
                 Ok(loaded) => loaded,
                 Err(error) => {
                     eprintln!("skipping {}: {error}", path.display());
@@ -76,6 +134,7 @@ impl Stage for Stage0Parse {
                 }
             };
             batch.proteins.push(protein);
+            batch.pae.push(pae);
             report.entries.push(RunEntry {
                 input: path.to_string_lossy().to_string(),
                 parse: stats,

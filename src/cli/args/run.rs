@@ -212,6 +212,12 @@ pub struct RunArgs {
 
     #[arg(
         long,
+        help = "ModelCIF file containing local confidence and residue-pair PAE tables"
+    )]
+    pub modelcif_metrics: Option<PathBuf>,
+
+    #[arg(
+        long,
         default_value = "auto",
         value_parser = parse_confidence_source,
         help = "How to read the temperature-factor column: auto (decide from file                 metadata and the per-residue value pattern), plddt (the column is a                 predicted confidence), b-factor (experimental structure; the column                 is never used as pLDDT)"

@@ -29,6 +29,10 @@ pub struct ParseStats {
     pub hetatm_residues: usize,
     /// How the temperature-factor column was interpreted and why.
     pub confidence: ConfidenceProvenance,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plddt_file: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pae_file: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Eq)]

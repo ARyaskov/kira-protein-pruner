@@ -472,6 +472,24 @@ traceable to what the parser believed about the input:
 }
 ```
 
+### Confidence files
+
+`--confidence-json` accepts per-residue pLDDT arrays and AlphaFold 3
+`atom_plddts` with `atom_chain_ids`. For AlphaFold 3, supply the
+matching coordinate mmCIF. The loader validates atom order and projects
+the scores onto the retained Cα atoms.
+
+`--pae-json` accepts a square matrix, the AlphaFold DB JSON wrapper, or
+the AlphaFold 3 confidence JSON. AlphaFold 3 token IDs are used to align
+the matrix; unidentified or ambiguous residues produce an error.
+Formats without IDs are positional and must already match the order of
+retained residues.
+
+Use `--modelcif-metrics FILE` to read ModelCIF local pLDDT and
+residue-pair PAE categories, aligned by model and polymer identifiers.
+Explicit JSON files take precedence over the corresponding ModelCIF
+scores. Imported pLDDT is available to both the analysis and TSV export.
+
 ## Performance
 
 Whole-run wall clock, release build, one input, best of three, same

@@ -1,4 +1,6 @@
 pub mod confidence_geometry_correlation;
+pub(crate) mod import;
+pub(crate) mod modelcif;
 pub mod pae_consistency;
 pub mod pae_domains;
 pub mod plddt_thresholding;
@@ -90,23 +92,12 @@ pub fn run_structure_confidence_stage(
 
     let plddt = inputs
         .plddt
-        .as_ref()
-        .and_then(|vals| {
-            if vals.len() >= protein.n_res {
-                Some(vals[..protein.n_res].to_vec())
-            } else if vals.len() == protein.n_res {
-                Some(vals.clone())
-            } else {
-                None
-            }
-        })
-        .or_else(|| protein.plddt_slice().map(|p| p.to_vec()))
-        // A vector with no finite value carries no information: treat it as
-        // absent rather than as "mean 0.0", which would reject the structure
-        // for having no confidence data at all.
-        .filter(|vals| vals.iter().any(|v| v.is_finite()));
+        .as_deref()
+        .and_then(|values| values.get(..protein.n_res))
+        .or_else(|| protein.plddt_slice())
+        .filter(|values| values.iter().any(|v| v.is_finite()));
 
-    if let Some(plddt_vals) = plddt.as_ref() {
+    if let Some(plddt_vals) = plddt {
         let plddt_report =
             plddt_thresholding::compute_plddt_thresholding(protein, mask, plddt_vals, cfg);
         if let Some(code) = plddt_report.reject_code.clone() {
@@ -135,7 +126,7 @@ pub fn run_structure_confidence_stage(
         }
     }
 
-    if let (Some(plddt_vals), Some(geom)) = (plddt.as_ref(), geometry_report) {
+    if let (Some(plddt_vals), Some(geom)) = (plddt, geometry_report) {
         let corr_report = confidence_geometry_correlation::compute_confidence_geometry_correlation(
             protein, mask, plddt_vals, geom, cfg,
         );
@@ -146,12 +137,7 @@ pub fn run_structure_confidence_stage(
         report.correlation = Some(corr_report);
     }
 
-    let derived = reject_reasons::derive_reject_reasons(
-        protein,
-        mask,
-        plddt.as_ref().map(|v| v.as_slice()),
-        &report,
-    );
+    let derived = reject_reasons::derive_reject_reasons(protein, mask, plddt, &report);
     if let Some(summary) = derived.summary {
         report.reject_summary = Some(summary);
     }

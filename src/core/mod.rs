@@ -1,5 +1,6 @@
 mod atom_selection;
 pub mod cell_list;
+pub(crate) mod cif_tables;
 pub mod confidence;
 pub mod contact_graph;
 pub mod geom;

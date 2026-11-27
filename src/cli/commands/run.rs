@@ -171,7 +171,9 @@ pub fn cmd_run(args: RunArgs) -> Result<()> {
     let mut stages: Vec<Box<dyn crate::core::Stage>> = vec![
         Box::new(
             Stage0Parse::with_confidence_source(args.confidence_source)
-                .with_mmcif_parser(args.mmcif_parser),
+                .with_mmcif_parser(args.mmcif_parser)
+                .with_confidence_files(args.confidence_json.clone(), args.pae_json.clone())
+                .with_modelcif_metrics(args.modelcif_metrics.clone()),
         ),
         Box::new(Stage1Geometry::new(args.max_broken_bonds, backend)),
         Box::new(Stage1BadRegions::new(args.bad_expand, args.bad_max_region)),
@@ -180,11 +182,7 @@ pub fn cmd_run(args: RunArgs) -> Result<()> {
         stages.push(Box::new(Stage1GeometryFilters::new(cfg)));
     }
     if let Some(cfg) = confidence_cfg.clone() {
-        stages.push(Box::new(Stage2StructureConfidence::new(
-            cfg,
-            args.confidence_json.clone(),
-            args.pae_json.clone(),
-        )));
+        stages.push(Box::new(Stage2StructureConfidence::new(cfg, None, None)));
     }
     if let Some(cfg) = generative_cfg.clone() {
         stages.push(Box::new(Stage2GenerativeSanity::new(

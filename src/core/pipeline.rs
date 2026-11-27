@@ -11,6 +11,7 @@ use crate::pipeline::secondary::{self, SsMethod};
 pub struct Batch {
     pub proteins: Vec<Protein>,
     pub ss_method: SsMethod,
+    pub(crate) pae: Vec<Option<crate::pipeline::structure_confidence::PAE>>,
     pub stage1_cache: Vec<crate::core::Stage1Cache>,
     pub bad_masks: Vec<Vec<u8>>,
     /// Per-protein cached CA-CA contact graph (intra-chain only).

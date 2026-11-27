@@ -1,6 +1,4 @@
 use std::collections::HashMap;
-use std::fs::File;
-use std::io::BufReader;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail, ensure};
@@ -63,7 +61,7 @@ fn project_atom_scores(
         scores.iter().all(|&x| (0.0..=100.0).contains(&x)),
         "invalid AlphaFold 3 atom pLDDT"
     );
-    let document = std::fs::read_to_string(input)
+    let document = crate::core::input::read_source_text(input)
         .with_context(|| format!("read AlphaFold 3 coordinates {}", input.display()))?;
     let indices = label_indices(protein)?;
     let mut values = vec![f32::NAN; protein.n_res];
@@ -239,8 +237,7 @@ fn token_projection(
 }
 
 fn read_json(path: &Path) -> Result<Value> {
-    let reader =
-        BufReader::new(File::open(path).with_context(|| format!("open {}", path.display()))?);
+    let reader = crate::core::input::open_source(path)?;
     serde_json::from_reader(reader).with_context(|| format!("read JSON {}", path.display()))
 }
 

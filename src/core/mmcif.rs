@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use kira_mmcif::{AtomName, MmCifError, read_structure};
+use kira_mmcif::{AtomName, MmCifError, ReadOptions, read_mmcif_from};
 use memmap2::Mmap;
 use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
@@ -10,7 +10,7 @@ use crate::core::atom_selection::{Atom, BackboneAtom, Conformers};
 use crate::core::confidence::{
     BColumnProbe, ConfidenceSource, ProbeAccumulator, line_names_experiment, line_names_predictor,
 };
-use crate::core::input::StructureReader;
+use crate::core::input::{StructureReader, is_gzip, open_source};
 use crate::core::pdb::apply_b_column_verdict;
 use crate::core::{ParseStats, Protein};
 
@@ -88,8 +88,8 @@ pub(crate) fn load_mmcif_with_parser(
         MmcifParser::Full => {}
         MmcifParser::Auto => {}
     }
-    let structure = match read_structure(path) {
-        Ok(structure) => structure,
+    let structure = match read_mmcif_from(open_source(path)?, &ReadOptions::default()) {
+        Ok(parsed) => parsed.structure,
         Err(
             err @ (MmCifError::Parse(_)
             | MmCifError::InvalidChainId(_)
@@ -256,7 +256,7 @@ pub(crate) fn load_mmcif_with_parser(
 /// byte cap only guards against pathological files.
 fn mmcif_scan_metadata(path: &Path) -> (bool, bool) {
     const SCAN_LIMIT: u64 = 64 * 1024 * 1024;
-    let Ok(file) = File::open(path) else {
+    let Ok(file) = open_source(path) else {
         return (false, false);
     };
     let reader = BufReader::new(file.take(SCAN_LIMIT));
@@ -293,15 +293,13 @@ fn mmcif_scan_metadata(path: &Path) -> (bool, bool) {
 fn load_mmcif_atom_site(path: &Path, source: ConfidenceSource) -> Result<(Protein, ParseStats)> {
     let metadata =
         std::fs::metadata(path).with_context(|| format!("stat mmCIF {}", path.display()))?;
-    let use_mmap = metadata.len() > 8 * 1024 * 1024;
+    let use_mmap = !is_gzip(path) && metadata.len() > 8 * 1024 * 1024;
     if use_mmap {
         let file = File::open(path).with_context(|| format!("open mmCIF {}", path.display()))?;
         let mmap = unsafe { Mmap::map(&file).context("mmap mmCIF")? };
         parse_mmcif_bytes(&mmap, source)
     } else {
-        let file = File::open(path).with_context(|| format!("open mmCIF {}", path.display()))?;
-        let reader = BufReader::new(file);
-        parse_mmcif_reader(reader, source)
+        parse_mmcif_reader(open_source(path)?, source)
     }
 }
 

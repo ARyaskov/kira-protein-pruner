@@ -1,8 +1,8 @@
 use anyhow::{Context, Result};
 use std::collections::HashMap;
-use std::fs::File;
 use std::hash::{Hash, Hasher};
-use std::io::{BufRead, BufReader};
+use std::io::BufRead;
+
 use std::path::Path;
 
 use crate::core::Protein;
@@ -76,9 +76,7 @@ pub fn load_pdb_with<P: AsRef<Path>>(
     path: P,
     source: ConfidenceSource,
 ) -> Result<(Protein, ParseStats)> {
-    let file =
-        File::open(&path).with_context(|| format!("open PDB {}", path.as_ref().display()))?;
-    let reader = BufReader::new(file);
+    let reader = crate::core::input::open_source(path.as_ref())?;
 
     let mut order: Vec<ResidueKey> = Vec::new();
     let mut residues: Vec<ResidueAccum> = Vec::new();

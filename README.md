@@ -732,6 +732,24 @@ tests check this.
 With `--short` and more than one input the output is a JSON array of short
 reports, each carrying its `input`.
 
+Both commands accept gzip-compressed PDB and mmCIF inputs directly.
+`run --jsonl` writes one record per input in input order. Each record
+has `schema_version`, `input_id`, `input`, and `status`, followed by
+a `report` or an `error`. Check the record status for input failures.
+`--short` selects the compact payload, and `--report FILE` selects
+the output destination for each output format.
+
+Use `--input-manifest FILE` to assign IDs and confidence files per input.
+The manifest contains one JSON object per line, with relative paths
+resolved from the manifest directory.
+
+```jsonl
+{"id":"sample-1","path":"sample-1.cif.gz","confidence":{"plddt_json":"confidence.json","pae_json":"pae.json"}}
+```
+
+Both CLI TSV outputs include an `input_id` column. With a manifest it
+matches the specified ID, and otherwise it is derived from the input path.
+
 ## Provenance
 
 Every full report carries a `provenance` block: crate name and version,

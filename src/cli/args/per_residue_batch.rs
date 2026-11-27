@@ -31,8 +31,8 @@ pub struct PerResidueBatchArgs {
     #[arg(long, default_value_t = 0)]
     pub workers: usize,
 
-    /// Skip proteins whose decompressed structure file exceeds this size
-    /// in bytes (default ≈ 5 MB ≈ 25 000 residues).  Set to 0 to disable.
+    /// Skip structures whose on-disk file exceeds this size in bytes.
+    /// Set to 0 to disable.
     #[arg(long, default_value_t = 5_000_000)]
     pub max_input_bytes: u64,
 

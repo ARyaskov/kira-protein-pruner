@@ -21,7 +21,7 @@ pub struct RunArgs {
     #[arg(
         short,
         long,
-        required_unless_present = "input_list",
+        required_unless_present_any = ["input_list", "input_manifest"],
         help = "Input PDB or mmCIF file. Repeat the flag to process several \
                 inputs as one batch."
     )]
@@ -33,6 +33,12 @@ pub struct RunArgs {
                 Combined with any --input."
     )]
     pub input_list: Option<PathBuf>,
+
+    #[arg(
+        long,
+        help = "JSON Lines input manifest with a path, optional ID and confidence files per line"
+    )]
+    pub input_manifest: Option<PathBuf>,
 
     #[arg(
         long,
@@ -50,6 +56,12 @@ pub struct RunArgs {
 
     #[arg(long, help = "Write JSON report to file (stdout if omitted)")]
     pub report: Option<PathBuf>,
+
+    #[arg(
+        long,
+        help = "Write versioned JSON Lines with one result or error per input"
+    )]
+    pub jsonl: bool,
 
     #[arg(
         long,

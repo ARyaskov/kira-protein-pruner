@@ -1,4 +1,6 @@
-use anyhow::Result;
+use anyhow::{Context, Result, ensure};
+use std::fs::File;
+use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
 
 use crate::core::confidence::ConfidenceSource;
@@ -31,7 +33,12 @@ pub fn load_structure_with_parser<P: AsRef<Path>>(
     parser: crate::core::mmcif::MmcifParser,
 ) -> Result<(Protein, ParseStats)> {
     let path = path.as_ref();
-    match path
+    let name = if is_gzip(path) {
+        path.file_stem().map(Path::new).unwrap_or(path)
+    } else {
+        path
+    };
+    let (protein, stats) = match name
         .extension()
         .and_then(|ext| ext.to_str())
         .map(|ext| ext.to_ascii_lowercase())
@@ -41,5 +48,36 @@ pub fn load_structure_with_parser<P: AsRef<Path>>(
             crate::core::mmcif::load_mmcif_with_parser(path, source, parser)
         }
         _ => crate::core::pdb::load_pdb_with(path, source),
+    }?;
+    ensure!(
+        protein.n_res > 0,
+        "{} contains no retained protein Cα atoms",
+        path.display()
+    );
+    Ok((protein, stats))
+}
+
+pub(crate) fn is_gzip(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("gz"))
+}
+
+pub(crate) fn open_source(path: &Path) -> Result<Box<dyn BufRead>> {
+    let file = File::open(path).with_context(|| format!("open {}", path.display()))?;
+    let reader = BufReader::new(file);
+    if is_gzip(path) {
+        Ok(Box::new(BufReader::new(
+            flate2::bufread::MultiGzDecoder::new(reader),
+        )))
+    } else {
+        Ok(Box::new(reader))
     }
+}
+
+pub(crate) fn read_source_text(path: &Path) -> Result<String> {
+    let mut text = String::new();
+    open_source(path)?
+        .read_to_string(&mut text)
+        .with_context(|| format!("read {}", path.display()))?;
+    Ok(text)
 }

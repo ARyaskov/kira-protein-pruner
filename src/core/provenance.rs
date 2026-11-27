@@ -43,8 +43,8 @@ pub struct InputProvenance {
 
 impl InputProvenance {
     pub fn of(path: &Path) -> Self {
-        let (bytes, sha256) = match std::fs::read(path) {
-            Ok(data) => (data.len() as u64, Some(sha256_hex(&data))),
+        let (bytes, sha256) = match file_digest(path) {
+            Ok((bytes, hash)) => (bytes, Some(hash)),
             Err(_) => (0, None),
         };
         Self {
@@ -55,11 +55,13 @@ impl InputProvenance {
     }
 }
 
+fn file_digest(path: &Path) -> std::io::Result<(u64, String)> {
+    let mut file = std::fs::File::open(path)?;
+    let mut hash = Sha256::new();
+    let bytes = std::io::copy(&mut file, &mut hash)?;
+    Ok((bytes, format!("{:x}", hash.finalize())))
+}
+
 pub fn sha256_hex(data: &[u8]) -> String {
-    let digest = Sha256::digest(data);
-    let mut out = String::with_capacity(64);
-    for byte in digest {
-        out.push_str(&format!("{byte:02x}"));
-    }
-    out
+    format!("{:x}", Sha256::digest(data))
 }

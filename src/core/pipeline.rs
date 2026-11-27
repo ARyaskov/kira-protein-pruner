@@ -129,6 +129,8 @@ impl Batch {
 #[derive(Debug, Serialize, Default)]
 pub struct RunReport {
     pub entries: Vec<RunEntry>,
+    #[serde(skip)]
+    pub(crate) input_order: Vec<InputOutcome>,
     /// Inputs that could not be parsed. They have no entry and do not stop
     /// the rest of the batch.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -136,6 +138,12 @@ pub struct RunReport {
     /// Version, command line, input hashes and effective settings.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub provenance: Option<crate::core::provenance::Provenance>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum InputOutcome {
+    Entry(usize),
+    Failure(usize),
 }
 
 #[derive(Debug, Serialize, Clone)]
@@ -215,6 +223,9 @@ impl Pipeline {
                 eprintln!("{}: {:.3} ms", stage.name(), elapsed.as_secs_f64() * 1000.0);
             } else {
                 stage.run(inputs, &mut batch, &mut report)?;
+            }
+            if batch.proteins.is_empty() && !report.failed.is_empty() {
+                break;
             }
         }
         Ok((batch, report))

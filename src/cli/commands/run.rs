@@ -1,7 +1,10 @@
 use anyhow::Result;
 use serde_json::to_writer_pretty;
 use std::fs::File;
-use std::io::{self, Write};
+use std::io::{self, BufWriter, Write};
+
+use super::run_inputs::{InputSource, collect_inputs, protein_stem};
+use crate::core::pipeline::InputOutcome;
 
 use crate::cli::args::{BackendArg, DesignMode, RunArgs};
 use crate::core::{
@@ -24,7 +27,8 @@ pub fn cmd_run(args: RunArgs) -> Result<()> {
         crate::cli::PrunerConfig::default()
     };
 
-    let inputs = collect_inputs(&args)?;
+    let sources = collect_inputs(&args)?;
+    let inputs: Vec<_> = sources.iter().map(|source| source.path.clone()).collect();
     if args.threads > 0 {
         rayon::ThreadPoolBuilder::new()
             .num_threads(args.threads)
@@ -172,8 +176,13 @@ pub fn cmd_run(args: RunArgs) -> Result<()> {
         Box::new(
             Stage0Parse::with_confidence_source(args.confidence_source)
                 .with_mmcif_parser(args.mmcif_parser)
-                .with_confidence_files(args.confidence_json.clone(), args.pae_json.clone())
-                .with_modelcif_metrics(args.modelcif_metrics.clone()),
+                .with_input_confidence(
+                    sources
+                        .iter()
+                        .map(|input| input.confidence.clone())
+                        .collect(),
+                )
+                .report_all_failures(args.jsonl),
         ),
         Box::new(Stage1Geometry::new(args.max_broken_bonds, backend)),
         Box::new(Stage1BadRegions::new(args.bad_expand, args.bad_max_region)),
@@ -295,47 +304,106 @@ pub fn cmd_run(args: RunArgs) -> Result<()> {
         stages.push(Box::new(Stage4Recommendation::new(mode)));
     }
     let pipeline = Pipeline::new(stages).with_ss_method(args.ss_method);
-    if args.short {
-        // The short report owns stdout; timing lines stay off whatever the
-        // environment says.
-        crate::core::stats::set_enabled(false);
-        let (batch, mut report) = pipeline.run(&inputs)?;
-        report.provenance = Some(provenance(&args, &report, geom_cfg.as_ref()));
-        emit_per_residue_if_requested(&args, &batch, &report)?;
-        let interface_mode = matches!(args.design_mode, Some(DesignMode::Binder));
-        let stdout = io::stdout();
-        let mut handle = stdout.lock();
-        if inputs.len() == 1 {
-            let short = build_short_report(&report, &batch, interface_mode);
-            to_writer_pretty(&mut handle, &short)?;
-        } else {
-            // A batch gets one short report per parsed input, as a JSON array.
-            let shorts: Vec<_> = (0..report.entries.len())
-                .map(|idx| build_short_report_for(&report, &batch, idx, interface_mode))
-                .collect();
-            to_writer_pretty(&mut handle, &shorts)?;
-        }
-        writeln!(handle)?;
-        return Ok(());
-    }
-
     let (batch, mut report) = pipeline.run(&inputs)?;
     report.provenance = Some(provenance(&args, &report, geom_cfg.as_ref()));
-    emit_per_residue_if_requested(&args, &batch, &report)?;
+    emit_per_residue_if_requested(&args, &batch, &report, &sources)?;
 
-    match args.report {
-        Some(path) => {
-            let file = File::create(&path)?;
-            to_writer_pretty(file, &report)?;
+    let stdout = io::stdout();
+    let mut out: Box<dyn Write> = match &args.report {
+        Some(path) => Box::new(BufWriter::new(File::create(path)?)),
+        None => Box::new(stdout.lock()),
+    };
+    let interface_mode = matches!(args.design_mode, Some(DesignMode::Binder));
+    if args.jsonl {
+        write_jsonl(
+            &mut out,
+            &sources,
+            &batch,
+            &report,
+            args.short,
+            interface_mode,
+        )?;
+    } else {
+        if args.short {
+            if inputs.len() == 1 {
+                to_writer_pretty(
+                    &mut out,
+                    &build_short_report(&report, &batch, interface_mode),
+                )?;
+            } else {
+                let shorts: Vec<_> = (0..report.entries.len())
+                    .map(|idx| build_short_report_for(&report, &batch, idx, interface_mode))
+                    .collect();
+                to_writer_pretty(&mut out, &shorts)?;
+            }
+        } else {
+            to_writer_pretty(&mut out, &report)?;
         }
-        None => {
-            let stdout = io::stdout();
-            let mut handle = stdout.lock();
-            to_writer_pretty(&mut handle, &report)?;
-            writeln!(handle)?;
-        }
+        writeln!(out)?;
     }
+    out.flush()?;
+    Ok(())
+}
 
+#[derive(serde::Serialize)]
+struct JsonlRecord<'a> {
+    schema_version: u32,
+    input_id: &'a str,
+    input: &'a std::path::Path,
+    #[serde(flatten)]
+    outcome: JsonlOutcome<'a>,
+}
+
+#[derive(serde::Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+enum JsonlOutcome<'a> {
+    Ok { report: JsonlReport<'a> },
+    Error { error: &'a str },
+}
+
+#[derive(serde::Serialize)]
+#[serde(untagged)]
+enum JsonlReport<'a> {
+    Full(&'a crate::core::RunEntry),
+    Short(crate::core::ShortReport),
+}
+
+fn write_jsonl(
+    out: &mut impl Write,
+    inputs: &[InputSource],
+    batch: &crate::core::Batch,
+    report: &crate::core::RunReport,
+    short: bool,
+    interface_mode: bool,
+) -> Result<()> {
+    anyhow::ensure!(
+        inputs.len() == report.input_order.len(),
+        "missing batch outcomes"
+    );
+    for (source, &outcome) in inputs.iter().zip(&report.input_order) {
+        let outcome = match outcome {
+            InputOutcome::Entry(index) => JsonlOutcome::Ok {
+                report: if short {
+                    JsonlReport::Short(build_short_report_for(report, batch, index, interface_mode))
+                } else {
+                    JsonlReport::Full(&report.entries[index])
+                },
+            },
+            InputOutcome::Failure(index) => JsonlOutcome::Error {
+                error: &report.failed[index].error,
+            },
+        };
+        serde_json::to_writer(
+            &mut *out,
+            &JsonlRecord {
+                schema_version: 1,
+                input_id: &source.id,
+                input: &source.path,
+                outcome,
+            },
+        )?;
+        writeln!(out)?;
+    }
     Ok(())
 }
 
@@ -345,49 +413,26 @@ fn emit_per_residue_if_requested(
     args: &RunArgs,
     batch: &crate::core::Batch,
     report: &crate::core::RunReport,
+    sources: &[InputSource],
 ) -> Result<()> {
     let Some(tsv_path) = args.per_residue_tsv.as_ref() else {
         return Ok(());
     };
     use crate::pipeline::per_residue;
-    let mut all_rows = Vec::new();
-    for (idx, protein) in batch.proteins.iter().enumerate() {
-        let pid = report
-            .entries
-            .get(idx)
-            .map(|e| std::path::Path::new(&e.input))
-            .and_then(|p| p.file_stem())
-            .and_then(|s| s.to_str())
-            .unwrap_or("protein")
-            .to_string();
+    let mut out = BufWriter::new(File::create(tsv_path)?);
+    per_residue::write_tsv_header(&mut out, true)?;
+    for (input, &outcome) in sources.iter().zip(&report.input_order) {
+        let InputOutcome::Entry(idx) = outcome else {
+            continue;
+        };
+        let protein = &batch.proteins[idx];
+        let stem = protein_stem(&input.path);
         let rows =
-            per_residue::compute_with_method(&pid, protein, &Default::default(), batch.ss_method);
-        all_rows.extend(rows);
+            per_residue::compute_with_method(stem, protein, &Default::default(), batch.ss_method);
+        per_residue::write_tsv_rows(&mut out, &rows, Some(&input.id))?;
     }
-    per_residue::write_tsv(tsv_path, &all_rows, true)?;
+    out.flush()?;
     Ok(())
-}
-
-/// Every `--input`, then the paths listed in `--input-list`, in that order.
-fn collect_inputs(args: &RunArgs) -> Result<Vec<std::path::PathBuf>> {
-    use std::io::BufRead;
-    let mut inputs = args.input.clone();
-    if let Some(list) = &args.input_list {
-        let file = File::open(list)
-            .map_err(|e| anyhow::anyhow!("open input list {}: {e}", list.display()))?;
-        for line in io::BufReader::new(file).lines() {
-            let line = line?;
-            let trimmed = line.trim();
-            if trimmed.is_empty() || trimmed.starts_with('#') {
-                continue;
-            }
-            inputs.push(std::path::PathBuf::from(trimmed));
-        }
-    }
-    if inputs.is_empty() {
-        anyhow::bail!("no inputs: give --input or a non-empty --input-list");
-    }
-    Ok(inputs)
 }
 
 /// The provenance block for this run: hashes of the inputs that produced

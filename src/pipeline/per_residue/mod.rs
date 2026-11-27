@@ -288,37 +288,56 @@ pub(crate) fn compute_with_method(
     rows
 }
 
-/// Write a header-less single-protein TSV (used in batch mode where the
-/// header is emitted once by the caller).
+/// Write a per-residue TSV, optionally with its header.
 pub fn write_tsv(path: &Path, rows: &[ResidueRow], emit_header: bool) -> Result<()> {
-    let mut f = std::fs::File::create(path)
+    let f = std::fs::File::create(path)
         .with_context(|| format!("create per-residue TSV {}", path.display()))?;
+    let mut f = std::io::BufWriter::new(f);
     if emit_header {
-        writeln!(
-            f,
-            "protein_id\tchain\tresidue_index\tauth_seq\tins_code\taa\tplddt\tphi\tpsi\tomega\tss_label\t\
+        write_tsv_header(&mut f, false)?;
+    }
+    write_tsv_rows(&mut f, rows, None)?;
+    f.flush()?;
+    Ok(())
+}
+
+pub(crate) fn write_tsv_header(f: &mut impl Write, include_id: bool) -> Result<()> {
+    write!(
+        f,
+        "protein_id\tchain\tresidue_index\tauth_seq\tins_code\taa\tplddt\tphi\tpsi\tomega\tss_label\t\
              degree_8a\tneighbor_count_10a\tcb_neighbor_count_8a\t\
              hydrophobic_neighbor_count\tcharged_neighbor_count\t\
              is_core\tis_surface\tlocal_contact_density\tsap_value\trama_zone\trama_score\t\
              ca_bond_outlier\tomega_strained\tis_hydrophobic\tis_charged\t\
              betweenness\tk_core\tcycle_participation\ttls\ttls_label\tctls\tlocation_type\t\
              position_risk_tier\tis_aromatic_anchor\tbetw_pct\tis_metal_anchor"
-        )?;
+    )?;
+    if include_id {
+        write!(f, "\tinput_id")?;
     }
+    writeln!(f)?;
+    Ok(())
+}
+
+pub(crate) fn write_tsv_rows(
+    f: &mut impl Write,
+    rows: &[ResidueRow],
+    input_id: Option<&str>,
+) -> Result<()> {
     for r in rows {
-        writeln!(
+        write!(
             f,
-            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.6}\t{}\t{}\t{:.4}\t{}\t{}\t{}\t{}\t{}\t{:.4}\t{}",
+            "{}\t{}\t{}\t{}\t{}\t{}\t{:.4}\t{:.4}\t{:.4}\t{:.4}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.4}\t{}\t{}\t{}\t{}\t{:.6}\t{}\t{}\t{:.4}\t{}\t{:.4}\t{}\t{}\t{}\t{:.4}\t{}",
             r.protein_id,
             r.chain,
             r.residue_index,
             r.auth_seq,
             r.ins_code,
             r.aa,
-            f32_or_nan(r.plddt),
-            f32_or_nan(r.phi),
-            f32_or_nan(r.psi),
-            f32_or_nan(r.omega),
+            r.plddt,
+            r.phi,
+            r.psi,
+            r.omega,
             r.ss_label,
             r.degree_8a,
             r.neighbor_count_10a,
@@ -330,7 +349,7 @@ pub fn write_tsv(path: &Path, rows: &[ResidueRow], emit_header: bool) -> Result<
             r.local_contact_density,
             r.sap_value,
             r.rama_zone,
-            f32_or_nan(r.rama_score),
+            r.rama_score,
             r.ca_bond_outlier,
             r.omega_strained,
             r.is_hydrophobic,
@@ -340,23 +359,19 @@ pub fn write_tsv(path: &Path, rows: &[ResidueRow], emit_header: bool) -> Result<
             r.cycle_participation,
             r.tls,
             r.tls_label,
-            f32_or_nan(r.ctls),
+            r.ctls,
             r.location_type,
             r.position_risk_tier,
             r.is_aromatic_anchor,
             r.betw_pct,
             r.is_metal_anchor,
         )?;
+        if let Some(input_id) = input_id {
+            write!(f, "\t{input_id}")?;
+        }
+        writeln!(f)?;
     }
     Ok(())
-}
-
-fn f32_or_nan(v: f32) -> String {
-    if v.is_nan() {
-        "NaN".to_string()
-    } else {
-        format!("{:.4}", v)
-    }
 }
 
 fn ca_degree(protein: &Protein, radius: f32, exclude_short_range: bool) -> Vec<u32> {

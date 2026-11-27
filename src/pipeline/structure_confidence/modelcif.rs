@@ -11,7 +11,7 @@ pub(crate) fn read_modelcif(
     protein: &Protein,
     model: i32,
 ) -> Result<(Option<Vec<f32>>, Option<PAE>)> {
-    let document = std::fs::read_to_string(path)?;
+    let document = crate::core::input::read_source_text(path)?;
     let mut local = None;
     let mut pairwise = None;
     visit_category(&document, "_ma_qa_metric.", |columns, row| {

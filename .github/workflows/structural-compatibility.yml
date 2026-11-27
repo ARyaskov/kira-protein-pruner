@@ -1,0 +1,35 @@
+name: Structural compatibility
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  external-oracles:
+    runs-on: ubuntu-latest
+    container: ubuntu:26.04
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install compiler and reference tools
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            build-essential ca-certificates cmake curl git rustup \
+            dssp=4.5.7-1 python3-gemmi=0.7.4+ds-1build1
+          rustup toolchain install 1.100.0 --profile minimal
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Run independent structural reference tests
+        run: |
+          ccd_dir="$RUNNER_TEMP/ccd"
+          mkdir -p "$ccd_dir/monomers"
+          (
+            cd "$ccd_dir/monomers"
+            curl --fail --silent --show-error --retry 3 --parallel --remote-name-all \
+              'https://files.rcsb.org/ligands/download/{ALA,ARG,ASN,ASP,CYS,GLN,GLU,GLY,HIS,ILE,LEU,LYS,MET,PHE,PRO,SER,THR,TRP,TYR,VAL,HOH}.cif'
+            cat ./*.cif > "$ccd_dir/components.cif"
+          )
+          export LIBCIFPP_DATA_DIR="$ccd_dir"
+          cargo +1.100.0 test --locked --test external_compatibility -- --ignored --nocapture

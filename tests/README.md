@@ -59,3 +59,17 @@ on the structures in the repository. Golden reports live in `tests/golden/`;
 `KIRA_UPDATE_GOLDEN=1 cargo test --test golden` rewrites them after an
 intentional change. `tests/data/natives/` holds the high-resolution crystal
 structures of the native-structure guard.
+
+## Structural compatibility
+
+The independent reference tests require Gemmi 0.7.4 for Python and
+`mkdssp` 4.5.7 with its chemical component dictionary.
+
+```bash
+cargo test --locked --test external_compatibility -- --ignored --nocapture
+```
+
+Set `KIRA_MKDSSP` and `KIRA_MKDSSP_DICTIONARY` to override the executable
+and dictionary paths. The suite verifies exported identifiers and
+coordinates using Gemmi, and compares Q3 assignments against DSSP after
+joining by author chain, residue number and insertion code.

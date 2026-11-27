@@ -1,7 +1,6 @@
 use anyhow::Result;
 use serde_json::to_writer_pretty;
-use std::fs::File;
-use std::io::{self, BufWriter, Write};
+use std::io::{self, Write};
 
 use super::run_inputs::{InputSource, collect_inputs, protein_stem};
 use crate::core::pipeline::InputOutcome;
@@ -29,6 +28,33 @@ pub fn cmd_run(args: RunArgs) -> Result<()> {
 
     let sources = collect_inputs(&args)?;
     let inputs: Vec<_> = sources.iter().map(|source| source.path.clone()).collect();
+    super::output::check_paths(
+        [args.report.as_deref(), args.per_residue_tsv.as_deref()]
+            .into_iter()
+            .flatten(),
+        inputs
+            .iter()
+            .map(|path| path.as_path())
+            .chain(
+                [
+                    args.input_list.as_deref(),
+                    args.input_manifest.as_deref(),
+                    args.config.as_deref(),
+                    args.generative_constraints_json.as_deref(),
+                ]
+                .into_iter()
+                .flatten(),
+            )
+            .chain(sources.iter().flat_map(|source| {
+                [
+                    source.confidence.plddt_json.as_deref(),
+                    source.confidence.pae_json.as_deref(),
+                    source.confidence.modelcif_metrics.as_deref(),
+                ]
+                .into_iter()
+                .flatten()
+            })),
+    )?;
     if args.threads > 0 {
         rayon::ThreadPoolBuilder::new()
             .num_threads(args.threads)
@@ -303,41 +329,45 @@ pub fn cmd_run(args: RunArgs) -> Result<()> {
     report.provenance = Some(provenance(&args, &report, geom_cfg.as_ref()));
     emit_per_residue_if_requested(&args, &batch, &report, &sources)?;
 
-    let stdout = io::stdout();
-    let mut out: Box<dyn Write> = match &args.report {
-        Some(path) => Box::new(BufWriter::new(File::create(path)?)),
-        None => Box::new(stdout.lock()),
-    };
-    let interface_mode = matches!(args.design_mode, Some(DesignMode::Binder));
-    if args.jsonl {
-        write_jsonl(
-            &mut out,
-            &sources,
-            &batch,
-            &report,
-            args.short,
-            interface_mode,
-        )?;
-    } else {
-        if args.short {
-            if inputs.len() == 1 {
-                to_writer_pretty(
-                    &mut out,
-                    &build_short_report(&report, &batch, interface_mode),
-                )?;
-            } else {
-                let shorts: Vec<_> = (0..report.entries.len())
-                    .map(|idx| build_short_report_for(&report, &batch, idx, interface_mode))
-                    .collect();
-                to_writer_pretty(&mut out, &shorts)?;
-            }
+    let write_report = |mut out: &mut dyn Write| -> Result<()> {
+        let interface_mode = matches!(args.design_mode, Some(DesignMode::Binder));
+        if args.jsonl {
+            write_jsonl(
+                &mut out,
+                &sources,
+                &batch,
+                &report,
+                args.short,
+                interface_mode,
+            )?;
         } else {
-            to_writer_pretty(&mut out, &report)?;
+            if args.short {
+                if inputs.len() == 1 {
+                    to_writer_pretty(
+                        &mut *out,
+                        &build_short_report(&report, &batch, interface_mode),
+                    )?;
+                } else {
+                    let shorts: Vec<_> = (0..report.entries.len())
+                        .map(|idx| build_short_report_for(&report, &batch, idx, interface_mode))
+                        .collect();
+                    to_writer_pretty(&mut *out, &shorts)?;
+                }
+            } else {
+                to_writer_pretty(&mut *out, &report)?;
+            }
+            writeln!(out)?;
         }
-        writeln!(out)?;
+        Ok(())
+    };
+    if let Some(path) = &args.report {
+        super::output::write_atomic(path, |out| write_report(out))
+    } else {
+        let mut out = io::stdout().lock();
+        write_report(&mut out)?;
+        out.flush()?;
+        Ok(())
     }
-    out.flush()?;
-    Ok(())
 }
 
 #[derive(serde::Serialize)]
@@ -414,20 +444,24 @@ fn emit_per_residue_if_requested(
         return Ok(());
     };
     use crate::pipeline::per_residue;
-    let mut out = BufWriter::new(File::create(tsv_path)?);
-    per_residue::write_tsv_header(&mut out, true)?;
-    for (input, &outcome) in sources.iter().zip(&report.input_order) {
-        let InputOutcome::Entry(idx) = outcome else {
-            continue;
-        };
-        let protein = &batch.items[idx].protein;
-        let stem = protein_stem(&input.path);
-        let rows =
-            per_residue::compute_with_method(stem, protein, &Default::default(), batch.ss_method);
-        per_residue::write_tsv_rows(&mut out, &rows, Some(&input.id))?;
-    }
-    out.flush()?;
-    Ok(())
+    super::output::write_atomic(tsv_path, |mut out| {
+        per_residue::write_tsv_header(&mut out, true)?;
+        for (input, &outcome) in sources.iter().zip(&report.input_order) {
+            let InputOutcome::Entry(idx) = outcome else {
+                continue;
+            };
+            let protein = &batch.items[idx].protein;
+            let stem = protein_stem(&input.path);
+            let rows = per_residue::compute_with_method(
+                stem,
+                protein,
+                &Default::default(),
+                batch.ss_method,
+            );
+            per_residue::write_tsv_rows(&mut out, &rows, Some(&input.id))?;
+        }
+        Ok(())
+    })
 }
 
 /// The provenance block for this run: hashes of the inputs that produced

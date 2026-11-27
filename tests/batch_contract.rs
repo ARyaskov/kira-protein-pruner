@@ -184,3 +184,58 @@ fn per_residue_batch_reads_cif_gzip_and_emits_the_same_input_id() {
         );
     }
 }
+
+#[test]
+fn output_collisions_preserve_original_files() {
+    let tmp = tempfile::tempdir().unwrap();
+    let structure = tmp.path().join("input.cif");
+    let alias = tmp.path().join("alias.tsv");
+    let list = tmp.path().join("inputs.txt");
+    let common = tmp.path().join("common.out");
+    std::fs::write(&structure, ATOM_SITE).unwrap();
+    std::fs::hard_link(&structure, &alias).unwrap();
+    std::fs::write(&list, format!("{}\n", structure.display())).unwrap();
+    std::fs::write(&common, "existing").unwrap();
+    let output = run(&[
+        "per-residue-batch",
+        "--input-list",
+        list.to_str().unwrap(),
+        "--output-tsv",
+        alias.to_str().unwrap(),
+    ]);
+    assert!(!output.status.success());
+    assert_eq!(std::fs::read_to_string(&structure).unwrap(), ATOM_SITE);
+    let output = run(&[
+        "run",
+        "-i",
+        structure.to_str().unwrap(),
+        "--report",
+        common.to_str().unwrap(),
+        "--per-residue-tsv",
+        common.to_str().unwrap(),
+    ]);
+    assert!(!output.status.success());
+    assert_eq!(std::fs::read_to_string(&common).unwrap(), "existing");
+}
+
+#[test]
+fn failed_batch_preserves_existing_output() {
+    let tmp = tempfile::tempdir().unwrap();
+    let list = tmp.path().join("inputs.txt");
+    let tsv = tmp.path().join("existing.tsv");
+    std::fs::write(
+        &list,
+        format!("{}\n", tmp.path().join("absent.pdb").display()),
+    )
+    .unwrap();
+    std::fs::write(&tsv, "existing").unwrap();
+    let output = run(&[
+        "per-residue-batch",
+        "--input-list",
+        list.to_str().unwrap(),
+        "--output-tsv",
+        tsv.to_str().unwrap(),
+    ]);
+    assert!(!output.status.success());
+    assert_eq!(std::fs::read_to_string(&tsv).unwrap(), "existing");
+}

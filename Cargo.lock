@@ -536,6 +536,7 @@ dependencies = [
  "rayon",
  "regex",
  "rustc-hash",
+ "same-file",
  "serde",
  "serde_json",
  "sha2",

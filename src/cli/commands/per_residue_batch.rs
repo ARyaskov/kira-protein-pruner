@@ -12,7 +12,7 @@
 use anyhow::{Context, Result};
 use rayon::prelude::*;
 use std::fs::File;
-use std::io::{BufRead, BufReader, BufWriter, Write};
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -52,47 +52,52 @@ pub fn cmd_per_residue_batch(args: PerResidueBatchArgs) -> Result<()> {
     let total = paths.len();
     let progress_every = args.progress_every.max(1);
     let start = Instant::now();
-    let file = File::create(&args.output_tsv)
-        .with_context(|| format!("create output {}", args.output_tsv.display()))?;
-    let mut out = BufWriter::with_capacity(1024 * 1024, file);
-    per_residue::write_tsv_header(&mut out, true)?;
+    super::output::check_paths(
+        [args.output_tsv.as_path()],
+        paths
+            .iter()
+            .map(PathBuf::as_path)
+            .chain([args.input_list.as_path()]),
+    )?;
+    super::output::write_atomic(&args.output_tsv, |mut out| {
+        per_residue::write_tsv_header(&mut out, true)?;
 
-    let mut done = 0;
-    let mut ok = 0;
-    let mut errors = 0;
-    let mut total_rows = 0;
-    let chunk_size = rayon::current_num_threads().max(1) * 2;
-    for paths in paths.chunks(chunk_size) {
-        let results: Vec<_> = paths
-            .par_iter()
-            .map(|path| process_one(path, &opts, args.max_input_bytes))
-            .collect();
-        for (path, result) in paths.iter().zip(results) {
-            done += 1;
-            match result {
-                Ok(rows) => {
-                    let id = super::run_inputs::path_id(path);
-                    per_residue::write_tsv_rows(&mut out, &rows, Some(&id))?;
-                    total_rows += rows.len();
-                    ok += 1;
+        let mut done = 0;
+        let mut ok = 0;
+        let mut errors = 0;
+        let mut total_rows = 0;
+        let chunk_size = rayon::current_num_threads().max(1) * 2;
+        for paths in paths.chunks(chunk_size) {
+            let results: Vec<_> = paths
+                .par_iter()
+                .map(|path| process_one(path, &opts, args.max_input_bytes))
+                .collect();
+            for (path, result) in paths.iter().zip(results) {
+                done += 1;
+                match result {
+                    Ok(rows) => {
+                        let id = super::run_inputs::path_id(path);
+                        per_residue::write_tsv_rows(&mut out, &rows, Some(&id))?;
+                        total_rows += rows.len();
+                        ok += 1;
+                    }
+                    Err(error) => {
+                        eprintln!("skipping {}: {error:#}", path.display());
+                        errors += 1;
+                    }
                 }
-                Err(error) => {
-                    eprintln!("skipping {}: {error:#}", path.display());
-                    errors += 1;
+                if done % progress_every == 0 || done == total {
+                    eprintln!("  {done:>6}/{total} ok={ok} err={errors}");
                 }
-            }
-            if done % progress_every == 0 || done == total {
-                eprintln!("  {done:>6}/{total} ok={ok} err={errors}");
             }
         }
-    }
-    out.flush()?;
-    eprintln!(
-        "Wrote {total_rows} residue rows for {ok} proteins in {:.1}s ({errors} errors).",
-        start.elapsed().as_secs_f64()
-    );
-    anyhow::ensure!(ok > 0 || errors == 0, "no input could be processed");
-    Ok(())
+        eprintln!(
+            "Wrote {total_rows} residue rows for {ok} proteins in {:.1}s ({errors} errors).",
+            start.elapsed().as_secs_f64()
+        );
+        anyhow::ensure!(ok > 0 || errors == 0, "no input could be processed");
+        Ok(())
+    })
 }
 
 fn process_one(

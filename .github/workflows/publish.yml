@@ -1,0 +1,71 @@
+name: Publish to crates.io
+
+on:
+  push:
+    tags: ["v*"]
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: crates-io-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    if: github.repository == 'ARyaskov/kira-protein-pruner'
+    runs-on: ubuntu-latest
+    container: ubuntu:26.04
+    steps:
+      - name: Install the project toolchain and build dependencies
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            build-essential ca-certificates cmake git python3 rustup
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify release and Cargo package
+        env:
+          RELEASE_REF: ${{ github.ref }}
+        run: |
+          python3 .github/scripts/check_release.py "$RELEASE_REF"
+          rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal
+          cargo test --locked
+          cargo package --locked
+
+  publish:
+    needs: validate
+    runs-on: ubuntu-latest
+    container: ubuntu:26.04
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Install the project toolchain and build dependencies
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            build-essential ca-certificates cmake git python3 rustup
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check whether the version is unpublished
+        id: registry
+        env:
+          RELEASE_REF: ${{ github.ref }}
+        run: python3 .github/scripts/check_release.py "$RELEASE_REF" --check-registry
+      - name: Install Rust
+        if: steps.registry.outputs.publish == 'true'
+        run: rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal
+      - name: Authenticate with crates.io
+        if: steps.registry.outputs.publish == 'true'
+        id: auth
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+      - name: Publish crate
+        if: steps.registry.outputs.publish == 'true'
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: cargo publish --locked --registry crates-io

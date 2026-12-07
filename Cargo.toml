@@ -1,10 +1,13 @@
 [package]
 name = "kira-protein-pruner"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 rust-version = "1.100"
 description = "High-performance protein analysis tools"
 license = "MIT"
+documentation = "https://docs.rs/kira-protein-pruner"
+publish = ["crates-io"]
+include = ["/src/**", "/benches/**", "/data/top8000_rama/**", "/build.rs", "/README.md"]
 keywords = ["protein", "bioinformatics", "proteomics", "cli"]
 categories = ["science", "command-line-utilities"]
 build = "build.rs"

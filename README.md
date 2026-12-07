@@ -1004,3 +1004,11 @@ ribosome, cryo-EM). `tests/data/natives/`: 1UBQ (ubiquitin, X-ray
 1.8 A), 1CRN (crambin, X-ray 1.5 A), 2CI2 (chymotrypsin inhibitor 2,
 X-ray 2.0 A), 1AHO (scorpion toxin II, X-ray 0.96 A), used by the
 native-structure guard in the integration tests.
+
+## Publishing a release
+
+The `publish.yml` workflow accepts a pushed version tag or a published GitHub
+release. The tag must be `v` followed by the exact version in `Cargo.toml`.
+The workflow checks the tagged source and Cargo package before publishing.
+When a tag push and a GitHub release refer to the same version, the later run
+checks crates.io and skips a version that was already published.

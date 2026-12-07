@@ -1,4 +1,3 @@
-
 use serde::Serialize;
 
 use crate::core::Protein;
@@ -88,6 +87,7 @@ pub fn compute_shape_complementarity(
     mask: &[u8],
     cfg: &InterfaceConfig,
 ) -> ShapeComplementarityReport {
-    let ctx = crate::pipeline::interface::InterfaceContext::build(protein, mask, cfg.contact_cutoff);
+    let ctx =
+        crate::pipeline::interface::InterfaceContext::build(protein, mask, cfg.contact_cutoff);
     compute_shape_complementarity_from_ctx(&ctx, cfg)
 }

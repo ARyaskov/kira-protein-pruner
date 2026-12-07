@@ -71,12 +71,8 @@ fn long_n_terminal_coil_rejects() {
 fn structured_terminus_passes() {
     let p = protein_from_aa(vec![0; 20]);
     let mut labels = vec![0u8; 20];
-    for k in 0..5 {
-        labels[k] = 1;
-    }
-    for k in 15..20 {
-        labels[k] = 1;
-    }
+    labels[..5].fill(1);
+    labels[15..20].fill(1);
     let cfg = TerminalTailConfig::default();
     let r = compute_terminal_tails(&p, &vec![0; p.n_res], Some(&labels), &cfg);
     assert_eq!(r.n_term_tail_length, 0);
@@ -87,25 +83,17 @@ fn structured_terminus_passes() {
 #[test]
 fn polyq_low_complexity_window() {
     let p = protein_from_aa(vec![13; 12]);
-    let r = compute_aggregation_stretches(
-        &p,
-        &vec![0; p.n_res],
-        &AggregationStretchConfig::default(),
-    );
+    let r =
+        compute_aggregation_stretches(&p, &vec![0; p.n_res], &AggregationStretchConfig::default());
     assert!(r.low_complexity_window_count > 0);
 }
 
 #[test]
 fn hydrophobic_stretch_detected() {
     let mut aa = vec![0u8; 12];
-    for k in 3..9 {
-        aa[k] = 9;
-    }
+    aa[3..9].fill(9);
     let p = protein_from_aa(aa);
-    let r = compute_aggregation_stretches(
-        &p,
-        &vec![0; p.n_res],
-        &AggregationStretchConfig::default(),
-    );
+    let r =
+        compute_aggregation_stretches(&p, &vec![0; p.n_res], &AggregationStretchConfig::default());
     assert!(r.agg_window_count >= 1);
 }

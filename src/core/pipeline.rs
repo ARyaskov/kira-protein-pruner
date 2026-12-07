@@ -149,6 +149,7 @@ impl Batch {
 #[derive(Debug, Serialize, Default)]
 pub struct RunReport {
     pub entries: Vec<RunEntry>,
+    #[cfg(feature = "cli")]
     #[serde(skip)]
     pub(crate) input_order: Vec<InputOutcome>,
     /// Inputs that could not be parsed. They have no entry and do not stop
@@ -160,6 +161,7 @@ pub struct RunReport {
     pub provenance: Option<crate::core::provenance::Provenance>,
 }
 
+#[cfg(feature = "cli")]
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum InputOutcome {
     Entry(usize),

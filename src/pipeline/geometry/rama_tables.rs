@@ -186,9 +186,7 @@ pub fn class_for(aa: u8, aa_next: Option<u8>, omega_prev: Option<f32>) -> RamaCl
     if aa == GLY {
         RamaClass::Gly
     } else if aa == PRO {
-        let cis = omega_prev
-            .map(|o| wrap180(o).abs() < 90.0)
-            .unwrap_or(false);
+        let cis = omega_prev.map(|o| wrap180(o).abs() < 90.0).unwrap_or(false);
         if cis {
             RamaClass::CisPro
         } else {

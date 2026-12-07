@@ -1,4 +1,3 @@
-
 use serde::Serialize;
 
 use crate::core::Protein;
@@ -49,6 +48,7 @@ pub fn compute_interface_contact_density(
     cfg: &InterfaceConfig,
     area: Option<&InterfaceAreaReport>,
 ) -> InterfaceContactDensityReport {
-    let ctx = crate::pipeline::interface::InterfaceContext::build(protein, mask, cfg.contact_cutoff);
+    let ctx =
+        crate::pipeline::interface::InterfaceContext::build(protein, mask, cfg.contact_cutoff);
     compute_interface_contact_density_from_ctx(&ctx, cfg, area)
 }

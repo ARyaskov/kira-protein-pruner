@@ -93,9 +93,8 @@ pub fn compute_secondary_continuity_with(
         // With DSSP codes, a run made entirely of the intrinsically short
         // classes is not a fragment: it is what those classes look like.
         if let Some(codes) = codes {
-            let all_short_class = (start..=end).all(|k| {
-                matches!(codes[k], DsspCode::B | DsspCode::G | DsspCode::I)
-            });
+            let all_short_class =
+                (start..=end).all(|k| matches!(codes[k], DsspCode::B | DsspCode::G | DsspCode::I));
             if all_short_class {
                 if label == 2 {
                     isolated_bridges += 1;

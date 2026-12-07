@@ -48,6 +48,12 @@ impl Stage3Interface {
     }
 }
 
+impl Default for Stage3Interface {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Stage for Stage3Interface {
     fn name(&self) -> &'static str {
         "stage3_0_interface"
@@ -77,13 +83,6 @@ impl Stage for Stage3Interface {
 
         Ok(())
     }
-}
-
-pub(crate) fn compute_interface_stats(
-    protein: &crate::core::Protein,
-    mask: &[u8],
-) -> Result<Stage3InterfaceStats> {
-    compute_interface_stats_with_graph(protein, mask, None, None)
 }
 
 pub(crate) fn compute_interface_stats_with_graph(

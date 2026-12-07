@@ -52,12 +52,14 @@ fn short_report_basic_fields() {
 #[test]
 fn short_report_reject_reason_root_cause() {
     let mut report = RunReport::default();
-    let mut geom = GeometryReport::default();
-    geom.reject_reasons = vec![
-        "steric_clashes:too_many".to_string(),
-        "steric_clashes:too_many_severe".to_string(),
-        "gen_sanity:too_many_clashes".to_string(),
-    ];
+    let geom = GeometryReport {
+        reject_reasons: vec![
+            "steric_clashes:too_many".to_string(),
+            "steric_clashes:too_many_severe".to_string(),
+            "gen_sanity:too_many_clashes".to_string(),
+        ],
+        ..Default::default()
+    };
     report.entries.push(RunEntry {
         input: "test.pdb".to_string(),
         parse: ParseStats::default(),

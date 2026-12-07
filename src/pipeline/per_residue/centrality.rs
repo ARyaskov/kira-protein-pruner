@@ -27,7 +27,7 @@ pub struct Centrality {
     pub cycle_participation: Vec<u32>,
     /// Topological Lock Score: a composite scalar combining the three above
     /// + buried-ness, defined so that residues with rank-high betweenness and
-    /// rank-high cycle_participation in the core get TLS ≈ 1.
+    ///   rank-high cycle_participation in the core get TLS ≈ 1.
     ///
     /// Formula:
     /// ```text
@@ -70,8 +70,10 @@ pub struct Centrality {
 /// Discrete bands match the Q4/Q3/Q2 boundaries from the discovery study.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
+#[derive(Default)]
 pub enum TlsLabel {
     /// Not a topology lock: surface, low centrality, or unburied.
+    #[default]
     None,
     /// Buried with elevated centrality — increased risk under mutation.
     Elevated,
@@ -85,19 +87,19 @@ pub enum TlsLabel {
 /// Different categories correspond to qualitatively different roles:
 ///
 /// * `DeepCore`     — neighbour_count_10a ≥ 22. The protein's interior.
-///                    Typically packing-sensitive but often low betweenness
-///                    because of redundant alternative contacts.
+///   Typically packing-sensitive but often low betweenness
+///   because of redundant alternative contacts.
 /// * `MidCore`      — 18 ≤ n10 < 22. Standard buried residues.
 /// * `BoundaryLock` — 13 ≤ n10 < 18 AND betweenness in the top 10 %
-///                    *within this protein*. These are the narrow-waist
-///                    residues that connect the compact core to peripheral
-///                    elements. Highest median betweenness across all
-///                    categories.
+///   *within this protein*. These are the narrow-waist
+///   residues that connect the compact core to peripheral
+///   elements. Highest median betweenness across all
+///   categories.
 /// * `Bridge`       — k_core ≤ 3 AND betweenness in top 10 %, not on the
-///                    surface. Sparse but central — single-edge bottlenecks
-///                    between sub-regions.
+///   surface. Sparse but central — single-edge bottlenecks
+///   between sub-regions.
 /// * `SurfaceBridge` — on surface AND betweenness in top 10 %. Rare
-///                    edge-rebroadcast residues.
+///   edge-rebroadcast residues.
 /// * `Other`        — everything else.
 ///
 /// The "top 10 % within protein" rule replaces the global Q90 threshold
@@ -105,19 +107,15 @@ pub enum TlsLabel {
 /// fully self-contained inside `kira-protein-pruner`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
+#[derive(Default)]
 pub enum LocationType {
     DeepCore,
     MidCore,
     BoundaryLock,
     Bridge,
     SurfaceBridge,
+    #[default]
     Other,
-}
-
-impl Default for LocationType {
-    fn default() -> Self {
-        LocationType::Other
-    }
 }
 
 impl LocationType {
@@ -130,12 +128,6 @@ impl LocationType {
             LocationType::SurfaceBridge => "surface_bridge",
             LocationType::Other => "other",
         }
-    }
-}
-
-impl Default for TlsLabel {
-    fn default() -> Self {
-        TlsLabel::None
     }
 }
 
@@ -226,8 +218,7 @@ pub fn compute_metal_anchor_clusters(protein: &Protein) -> Vec<bool> {
     let mut is_anchor = vec![false; n];
 
     let is_lig = |aa: u8| matches!(aa, 1 | 2 | 3 | 6);
-    let candidates: Vec<usize> =
-        (0..n).filter(|&i| is_lig(protein.aa[i])).collect();
+    let candidates: Vec<usize> = (0..n).filter(|&i| is_lig(protein.aa[i])).collect();
     if candidates.len() < 3 {
         return is_anchor;
     }
@@ -403,7 +394,7 @@ fn compute_ctls(protein: &Protein, betweenness: &[f32]) -> Vec<f32> {
         groups.entry((is_core, dbin, aa)).or_default().push(i);
     }
     let mut ctls = vec![f32::NAN; n];
-    for (_key, members) in &groups {
+    for members in groups.values() {
         if members.len() < 3 {
             continue;
         }
@@ -478,7 +469,11 @@ fn rank_norm_f32(values: &[f32]) -> Vec<f32> {
         return vec![0.0; n];
     }
     let mut idx: Vec<usize> = (0..n).collect();
-    idx.sort_by(|&a, &b| values[a].partial_cmp(&values[b]).unwrap_or(std::cmp::Ordering::Equal));
+    idx.sort_by(|&a, &b| {
+        values[a]
+            .partial_cmp(&values[b])
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
     let mut ranks = vec![0.0f32; n];
     let mut i = 0usize;
     while i < n {
@@ -510,6 +505,7 @@ fn rank_norm_u32(values: &[u32]) -> Vec<f32> {
 /// Brandes' single-source betweenness centrality (unweighted graph).
 /// Returns scores normalised to [0, 1] for undirected graphs:
 /// `BC(v) = (2 · raw) / ((N-1) · (N-2))`.
+#[cfg(test)]
 fn brandes_betweenness(adj: &[Vec<u32>], n: usize) -> Vec<f32> {
     brandes_betweenness_with_samples(adj, n, None)
 }
@@ -712,8 +708,8 @@ fn cycle_participation(adj: &[Vec<u32>], n: usize) -> Vec<u32> {
             }
         }
     }
-    for v in 0..n {
-        for &w in &adj[v] {
+    for (v, neighbors) in adj[..n].iter().enumerate() {
+        for &w in neighbors {
             if (v as u32) >= w {
                 continue;
             }

@@ -92,12 +92,12 @@ pub fn load_pdb_with<P: AsRef<Path>>(
     let mut segment = 0;
     for line in reader.lines() {
         let line = line?;
-        if line.starts_with("MODEL ") {
+        if let Some(serial) = line.strip_prefix("MODEL ") {
             if model.is_some() {
                 break;
             }
             model = Some(
-                line[6..]
+                serial
                     .trim()
                     .parse::<i32>()
                     .context("invalid PDB MODEL serial")?,
@@ -372,7 +372,7 @@ fn decode_pdb_residue_number(field: &str) -> Option<i32> {
         .map(|value| value + base)
 }
 
-fn slice_trim<'a>(line: &'a str, start: usize, end: usize) -> &'a str {
+fn slice_trim(line: &str, start: usize, end: usize) -> &str {
     if line.len() < end {
         ""
     } else {
@@ -387,13 +387,11 @@ fn push_atom_or_nan(
     present: bool,
     atom: Option<Atom>,
 ) {
-    if present {
-        if let Some(atom) = atom {
-            xs.push(atom.x);
-            ys.push(atom.y);
-            zs.push(atom.z);
-            return;
-        }
+    if present && let Some(atom) = atom {
+        xs.push(atom.x);
+        ys.push(atom.y);
+        zs.push(atom.z);
+        return;
     }
     xs.push(f32::NAN);
     ys.push(f32::NAN);

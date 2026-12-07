@@ -21,7 +21,8 @@ static NEON: OnceLock<bool> = OnceLock::new();
 static ENABLED: OnceLock<AtomicBool> = OnceLock::new();
 
 fn enabled() -> &'static AtomicBool {
-    ENABLED.get_or_init(|| AtomicBool::new(std::env::var_os("KIRA_PROTEIN_PRUNER_NO_SIMD").is_none()))
+    ENABLED
+        .get_or_init(|| AtomicBool::new(std::env::var_os("KIRA_PROTEIN_PRUNER_NO_SIMD").is_none()))
 }
 
 /// Turn the vector kernels on or off for the whole process. Off means every

@@ -26,7 +26,7 @@ fn small_dimer() -> Protein {
 fn single_chain_yields_empty_context() {
     let mut p = small_dimer();
     p.chain_id = vec![0; 6];
-    let ctx = InterfaceContext::build(&p, &vec![0; 6], 5.0);
+    let ctx = InterfaceContext::build(&p, &[0; 6], 5.0);
     assert_eq!(ctx.pairs.len(), 0);
     assert_eq!(ctx.n_interface_residues(), 0);
 }
@@ -34,8 +34,12 @@ fn single_chain_yields_empty_context() {
 #[test]
 fn dimer_within_cutoff_yields_pairs() {
     let p = small_dimer();
-    let ctx = InterfaceContext::build(&p, &vec![0; 6], 5.0);
-    assert!(ctx.pairs.len() >= 3, "expected ≥3 pairs, got {}", ctx.pairs.len());
+    let ctx = InterfaceContext::build(&p, &[0; 6], 5.0);
+    assert!(
+        ctx.pairs.len() >= 3,
+        "expected ≥3 pairs, got {}",
+        ctx.pairs.len()
+    );
     assert!(ctx.n_interface_residues() >= 6);
     for &count in &ctx.per_residue_contacts {
         assert!(count >= 1);
@@ -45,10 +49,8 @@ fn dimer_within_cutoff_yields_pairs() {
 #[test]
 fn dimer_beyond_cutoff_yields_no_pairs() {
     let mut p = small_dimer();
-    for k in 3..6 {
-        p.ca_y[k] = 100.0;
-    }
-    let ctx = InterfaceContext::build(&p, &vec![0; 6], 5.0);
+    p.ca_y[3..6].fill(100.0);
+    let ctx = InterfaceContext::build(&p, &[0; 6], 5.0);
     assert_eq!(ctx.pairs.len(), 0);
 }
 

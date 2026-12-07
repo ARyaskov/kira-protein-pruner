@@ -183,7 +183,10 @@ pub fn compute_sap_score(protein: &Protein, mask: &[u8], cfg: &SapConfig) -> Sap
     scored.sort_by(|a, b| b.0.total_cmp(&a.0));
 
     let max_sap = scored[0].0;
-    let sap_high_count = scored.iter().filter(|(v, _)| *v > cfg.high_threshold).count();
+    let sap_high_count = scored
+        .iter()
+        .filter(|(v, _)| *v > cfg.high_threshold)
+        .count();
     let sap_high_fraction = sap_high_count as f32 / scored.len() as f32;
     let top10 = (scored.len() / 10).max(1);
     let mean_sap_top10 = scored.iter().take(top10).map(|(v, _)| *v).sum::<f32>() / top10 as f32;

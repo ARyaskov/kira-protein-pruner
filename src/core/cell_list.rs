@@ -54,7 +54,11 @@ impl CellList {
             .filter(|&i| keep(i) && xs[i].is_finite() && ys[i].is_finite() && zs[i].is_finite())
             .map(|i| i as u32)
             .collect();
-        let mut cell = if cell.is_finite() && cell > 0.0 { cell } else { 1.0 };
+        let mut cell = if cell.is_finite() && cell > 0.0 {
+            cell
+        } else {
+            1.0
+        };
         if kept.is_empty() {
             return Self {
                 cell,
@@ -160,7 +164,11 @@ impl CellList {
         let cx = cell_coord(x, self.cell) - self.origin[0];
         let cy = cell_coord(y, self.cell) - self.origin[1];
         let cz = cell_coord(z, self.cell) - self.origin[2];
-        let [nx, ny, nz] = [self.dims[0] as i32, self.dims[1] as i32, self.dims[2] as i32];
+        let [nx, ny, nz] = [
+            self.dims[0] as i32,
+            self.dims[1] as i32,
+            self.dims[2] as i32,
+        ];
         let z_lo = (cz - 1).max(0);
         let z_hi = (cz + 1).min(nz - 1);
         if z_lo > z_hi {
@@ -248,7 +256,10 @@ impl CellList {
                     let own_end = self.starts[row + z_hi + 1] as usize;
                     let mut rods = [(0usize, 0usize); 4];
                     for (k, &r) in rows[..n_rows].iter().enumerate() {
-                        rods[k] = (self.starts[r + z_lo] as usize, self.starts[r + z_hi + 1] as usize);
+                        rods[k] = (
+                            self.starts[r + z_lo] as usize,
+                            self.starts[r + z_hi + 1] as usize,
+                        );
                     }
                     for p in s..e {
                         if p + 1 < own_end {
@@ -277,7 +288,14 @@ fn cell_dim(lo: f32, hi: f32, cell: f32) -> usize {
 }
 
 #[inline]
-fn cell_index(origin: &[i32; 3], dims: &[usize; 3], cell: f32, x: f32, y: f32, z: f32) -> Option<usize> {
+fn cell_index(
+    origin: &[i32; 3],
+    dims: &[usize; 3],
+    cell: f32,
+    x: f32,
+    y: f32,
+    z: f32,
+) -> Option<usize> {
     let cx = cell_coord(x, cell) - origin[0];
     let cy = cell_coord(y, cell) - origin[1];
     let cz = cell_coord(z, cell) - origin[2];
@@ -334,12 +352,14 @@ mod tests {
         let list = CellList::build(&xs, &ys, &zs, |_| true, 5.0);
         // Two consecutive sorted points share a cell iff they lie in the
         // same 5 Å cube; within a cube the original index must ascend.
-        let cell_of = |p: usize| {
-            [list.xs[p], list.ys[p], list.zs[p]].map(|v| (v / 5.0).floor() as i32)
-        };
+        let cell_of =
+            |p: usize| [list.xs[p], list.ys[p], list.zs[p]].map(|v| (v / 5.0).floor() as i32);
         for p in 1..list.len() {
             if cell_of(p) == cell_of(p - 1) {
-                assert!(list.idx[p - 1] < list.idx[p], "cell order at sorted position {p}");
+                assert!(
+                    list.idx[p - 1] < list.idx[p],
+                    "cell order at sorted position {p}"
+                );
             }
         }
     }
@@ -350,7 +370,10 @@ mod tests {
         xs[17] = f32::NAN;
         let r = 6.0;
         let list = CellList::build(&xs, &ys, &zs, |i| i % 7 != 3, r);
-        assert_eq!(list.len(), (0..2000).filter(|&i| i % 7 != 3 && i != 17).count());
+        assert_eq!(
+            list.len(),
+            (0..2000).filter(|&i| i % 7 != 3 && i != 17).count()
+        );
         for i in 0..xs.len() {
             if i % 7 == 3 || i == 17 {
                 continue;
@@ -406,7 +429,8 @@ mod tests {
         let mut expected = 0usize;
         for i in 0..xs.len() {
             for j in (i + 1)..xs.len() {
-                let d2 = (xs[j] - xs[i]).powi(2) + (ys[j] - ys[i]).powi(2) + (zs[j] - zs[i]).powi(2);
+                let d2 =
+                    (xs[j] - xs[i]).powi(2) + (ys[j] - ys[i]).powi(2) + (zs[j] - zs[i]).powi(2);
                 if d2 < r * r {
                     expected += 1;
                     assert_eq!(seen.get(&(i as u32, j as u32)), Some(&1), "pair {i} {j}");

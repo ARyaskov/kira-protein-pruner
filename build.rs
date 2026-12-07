@@ -58,10 +58,19 @@ fn pack_ramachandran_grids(out_dir: &Path) -> Result<()> {
             let (Some(phi), Some(psi), Some(val)) = (it.next(), it.next(), it.next()) else {
                 anyhow::bail!("{}:{}: expected three columns", path.display(), line_no + 1);
             };
-            let phi: f64 = phi.parse().with_context(|| format!("{}:{}: phi", name, line_no + 1))?;
-            let psi: f64 = psi.parse().with_context(|| format!("{}:{}: psi", name, line_no + 1))?;
-            let val: f64 = val.parse().with_context(|| format!("{}:{}: value", name, line_no + 1))?;
-            let (i, j) = (bin_index(phi, name, line_no)?, bin_index(psi, name, line_no)?);
+            let phi: f64 = phi
+                .parse()
+                .with_context(|| format!("{}:{}: phi", name, line_no + 1))?;
+            let psi: f64 = psi
+                .parse()
+                .with_context(|| format!("{}:{}: psi", name, line_no + 1))?;
+            let val: f64 = val
+                .parse()
+                .with_context(|| format!("{}:{}: value", name, line_no + 1))?;
+            let (i, j) = (
+                bin_index(phi, name, line_no)?,
+                bin_index(psi, name, line_no)?,
+            );
             let q = (val.clamp(0.0, 1.0).powf(0.25) * 65535.0).round() as u16;
             grid[i * RAMA_BINS + j] = q;
             rows += 1;
@@ -75,8 +84,7 @@ fn pack_ramachandran_grids(out_dir: &Path) -> Result<()> {
     }
 
     let out = out_dir.join("rama8000.bin");
-    let mut f = std::fs::File::create(&out)
-        .with_context(|| format!("create {}", out.display()))?;
+    let mut f = std::fs::File::create(&out).with_context(|| format!("create {}", out.display()))?;
     f.write_all(&packed)
         .with_context(|| format!("write {}", out.display()))?;
     Ok(())

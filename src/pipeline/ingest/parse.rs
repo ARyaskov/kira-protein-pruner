@@ -6,6 +6,7 @@ use anyhow::{Context, Result, ensure};
 use rayon::prelude::*;
 use std::path::PathBuf;
 
+#[cfg(feature = "cli")]
 use crate::core::pipeline::InputOutcome;
 use crate::core::{Batch, ConfidenceSource, FailedInput, RunEntry, RunReport, Stage};
 
@@ -73,14 +74,22 @@ impl Stage0Parse {
         self.confidence.modelcif_metrics = metrics;
         self
     }
+    #[cfg(feature = "cli")]
     pub(crate) fn with_input_metadata(mut self, metadata: Vec<InputMetadata>) -> Self {
         self.input_metadata = Some(metadata);
         self
     }
 
+    #[cfg(feature = "cli")]
     pub(crate) fn report_all_failures(mut self, enabled: bool) -> Self {
         self.report_all_failures = enabled;
         self
+    }
+}
+
+impl Default for Stage0Parse {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -165,6 +174,7 @@ impl Stage for Stage0Parse {
                 Ok(loaded) => loaded,
                 Err(error) => {
                     eprintln!("skipping {}: {error}", path.display());
+                    #[cfg(feature = "cli")]
                     report
                         .input_order
                         .push(InputOutcome::Failure(report.failed.len()));
@@ -176,6 +186,7 @@ impl Stage for Stage0Parse {
                 }
             };
             batch.push(protein).pae = pae;
+            #[cfg(feature = "cli")]
             report
                 .input_order
                 .push(InputOutcome::Entry(report.entries.len()));

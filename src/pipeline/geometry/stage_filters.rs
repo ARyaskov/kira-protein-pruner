@@ -48,10 +48,10 @@ impl Stage for Stage1GeometryFilters {
             entry.stage1_geom = Some(Stage1GeometryFiltersStats { geometry: geom });
             if !passes {
                 entry.reject = true;
-                if entry.reject_reason.is_none() {
-                    if let Some(r) = first_reason {
-                        entry.reject_reason = Some(r);
-                    }
+                if entry.reject_reason.is_none()
+                    && let Some(r) = first_reason
+                {
+                    entry.reject_reason = Some(r);
                 }
             }
         }

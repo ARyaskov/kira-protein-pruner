@@ -35,7 +35,6 @@ pub fn compute_backbone_geometry(
     let mut skipped = 0usize;
     let mut worst_residues = Vec::new();
 
-
     for i in 0..protein.n_res {
         if mask.get(i).copied().unwrap_or(1) != 0 {
             continue;
@@ -43,9 +42,10 @@ pub fn compute_backbone_geometry(
 
         if i + 1 < protein.n_res && protein.chain_id[i] == protein.chain_id[i + 1] {
             match check_bond(
-                protein.n_x[i + 1], protein.n_y[i + 1], protein.n_z[i + 1],
-                protein.c_x[i], protein.c_y[i], protein.c_z[i],
-                1.20, 1.45,
+                [protein.n_x[i + 1], protein.n_y[i + 1], protein.n_z[i + 1]],
+                [protein.c_x[i], protein.c_y[i], protein.c_z[i]],
+                1.20,
+                1.45,
             ) {
                 Some(true) => total_checked += 1,
                 Some(false) => {
@@ -58,9 +58,10 @@ pub fn compute_backbone_geometry(
         }
 
         match check_bond(
-            protein.n_x[i], protein.n_y[i], protein.n_z[i],
-            protein.ca_x[i], protein.ca_y[i], protein.ca_z[i],
-            1.35, 1.55,
+            [protein.n_x[i], protein.n_y[i], protein.n_z[i]],
+            [protein.ca_x[i], protein.ca_y[i], protein.ca_z[i]],
+            1.35,
+            1.55,
         ) {
             Some(true) => total_checked += 1,
             Some(false) => {
@@ -72,9 +73,10 @@ pub fn compute_backbone_geometry(
         }
 
         match check_bond(
-            protein.ca_x[i], protein.ca_y[i], protein.ca_z[i],
-            protein.c_x[i], protein.c_y[i], protein.c_z[i],
-            1.40, 1.60,
+            [protein.ca_x[i], protein.ca_y[i], protein.ca_z[i]],
+            [protein.c_x[i], protein.c_y[i], protein.c_z[i]],
+            1.40,
+            1.60,
         ) {
             Some(true) => total_checked += 1,
             Some(false) => {
@@ -86,9 +88,10 @@ pub fn compute_backbone_geometry(
         }
 
         match check_bond(
-            protein.c_x[i], protein.c_y[i], protein.c_z[i],
-            protein.o_x[i], protein.o_y[i], protein.o_z[i],
-            1.15, 1.35,
+            [protein.c_x[i], protein.c_y[i], protein.c_z[i]],
+            [protein.o_x[i], protein.o_y[i], protein.o_z[i]],
+            1.15,
+            1.35,
         ) {
             Some(true) => total_checked += 1,
             Some(false) => {
@@ -100,9 +103,9 @@ pub fn compute_backbone_geometry(
         }
 
         if let Some(angle) = angle_deg(
-            protein.n_x[i], protein.n_y[i], protein.n_z[i],
-            protein.ca_x[i], protein.ca_y[i], protein.ca_z[i],
-            protein.c_x[i], protein.c_y[i], protein.c_z[i],
+            [protein.n_x[i], protein.n_y[i], protein.n_z[i]],
+            [protein.ca_x[i], protein.ca_y[i], protein.ca_z[i]],
+            [protein.c_x[i], protein.c_y[i], protein.c_z[i]],
         ) {
             total_checked += 1;
             if !in_range(angle, 100.0, 130.0) {
@@ -115,11 +118,15 @@ pub fn compute_backbone_geometry(
 
         // ω only exists for a real peptide bond, not across an unmodelled gap.
         if protein.is_sequential(i) {
-            if let Some(omega) = dihedral_deg(
-                protein.ca_x[i], protein.ca_y[i], protein.ca_z[i],
-                protein.c_x[i], protein.c_y[i], protein.c_z[i],
-                protein.n_x[i + 1], protein.n_y[i + 1], protein.n_z[i + 1],
-                protein.ca_x[i + 1], protein.ca_y[i + 1], protein.ca_z[i + 1],
+            if let Some(omega) = crate::core::geom::dihedral(
+                [protein.ca_x[i], protein.ca_y[i], protein.ca_z[i]],
+                [protein.c_x[i], protein.c_y[i], protein.c_z[i]],
+                [protein.n_x[i + 1], protein.n_y[i + 1], protein.n_z[i + 1]],
+                [
+                    protein.ca_x[i + 1],
+                    protein.ca_y[i + 1],
+                    protein.ca_z[i + 1],
+                ],
             ) {
                 total_checked += 1;
                 let abs_omega = omega.abs();
@@ -167,10 +174,8 @@ pub fn compute_backbone_geometry(
 ///   * `Some(true)`  — bond present and within [min, max]
 ///   * `Some(false)` — bond present but length outside [min, max] (outlier)
 ///   * `None`        — at least one atom missing (NaN); caller should not
-///                     count this as either pass or fail.
-fn check_bond(
-    ax: f32, ay: f32, az: f32, bx: f32, by: f32, bz: f32, min: f32, max: f32,
-) -> Option<bool> {
+///     count this as either pass or fail.
+fn check_bond([ax, ay, az]: [f32; 3], [bx, by, bz]: [f32; 3], min: f32, max: f32) -> Option<bool> {
     if ax.is_nan() || bx.is_nan() {
         return None;
     }
@@ -182,15 +187,9 @@ fn check_bond(
 }
 
 fn angle_deg(
-    ax: f32,
-    ay: f32,
-    az: f32,
-    bx: f32,
-    by: f32,
-    bz: f32,
-    cx: f32,
-    cy: f32,
-    cz: f32,
+    [ax, ay, az]: [f32; 3],
+    [bx, by, bz]: [f32; 3],
+    [cx, cy, cz]: [f32; 3],
 ) -> Option<f32> {
     if ax.is_nan() || bx.is_nan() || cx.is_nan() {
         return None;
@@ -206,21 +205,6 @@ fn angle_deg(
     let cos = (dot / (n1 * n2)).clamp(-1.0, 1.0);
     Some(cos.acos().to_degrees())
 }
-
-/// Twelve-scalar adapter onto the shared, sign-validated
-/// `core::geom::dihedral`.
-#[inline]
-fn dihedral_deg(
-    ax: f32, ay: f32, az: f32,
-    bx: f32, by: f32, bz: f32,
-    cx: f32, cy: f32, cz: f32,
-    dx: f32, dy: f32, dz: f32,
-) -> Option<f32> {
-    crate::core::geom::dihedral([ax, ay, az], [bx, by, bz], [cx, cy, cz], [dx, dy, dz])
-}
-
-
-
 
 fn in_range(value: f32, min: f32, max: f32) -> bool {
     value >= min && value <= max

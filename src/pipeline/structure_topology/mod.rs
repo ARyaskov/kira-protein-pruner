@@ -159,7 +159,8 @@ pub fn run_structure_topology_stage_with(
         report.radius_of_gyration = Some(rg);
     }
     if cfg.enable_contact_map {
-        let cm = contact_map_sanity::compute_contact_map_sanity_with_graph(protein, mask, graph, cfg);
+        let cm =
+            contact_map_sanity::compute_contact_map_sanity_with_graph(protein, mask, graph, cfg);
         if let Some(reason) = &cm.reject_reason {
             passes = false;
             reject_reasons.push(reason.clone());
@@ -167,7 +168,8 @@ pub fn run_structure_topology_stage_with(
         report.contact_map = Some(cm);
     }
     if cfg.enable_fold_integrity {
-        let fold = fold_integrity_graph::compute_fold_integrity_with_graph(protein, mask, graph, cfg);
+        let fold =
+            fold_integrity_graph::compute_fold_integrity_with_graph(protein, mask, graph, cfg);
         if let Some(reason) = &fold.reject_reason {
             passes = false;
             reject_reasons.push(reason.clone());
@@ -186,8 +188,7 @@ pub fn run_structure_topology_stage(
     mask: &[u8],
     cfg: &StructureTopologyConfig,
 ) -> StructureTopologyReport {
-    let graph =
-        crate::core::contact_graph::build_contact_graph(protein, mask, cfg.contact_cutoff);
+    let graph = crate::core::contact_graph::build_contact_graph(protein, mask, cfg.contact_cutoff);
     run_structure_topology_stage_with_graph(protein, mask, &graph, cfg)
 }
 

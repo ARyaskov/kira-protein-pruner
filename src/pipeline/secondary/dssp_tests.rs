@@ -71,7 +71,7 @@ fn short_protein_returns_zeros() {
     p.o_y = vec![0.0; 3];
     p.o_z = vec![0.0; 3];
     p.plddt = Some(vec![100.0; 3]);
-    let labels = compute_dssp_labels(&p, &vec![0; 3]);
+    let labels = compute_dssp_labels(&p, &[0; 3]);
     assert_eq!(labels, vec![0, 0, 0]);
 }
 
@@ -94,13 +94,17 @@ fn extended_chain_no_helix() {
     p.o_y = vec![2.0; 10];
     p.o_z = vec![0.0; 10];
     p.plddt = Some(vec![100.0; 10]);
-    let labels = compute_dssp_labels(&p, &vec![0; 10]);
-    assert!(labels.iter().all(|&l| l == 0), "extended chain has SS: {:?}", labels);
+    let labels = compute_dssp_labels(&p, &[0; 10]);
+    assert!(
+        labels.iter().all(|&l| l == 0),
+        "extended chain has SS: {:?}",
+        labels
+    );
 }
 
 #[test]
 fn ideal_helix_smoke_runs() {
     let p = ideal_helix(20);
-    let labels = compute_dssp_labels(&p, &vec![0; 20]);
+    let labels = compute_dssp_labels(&p, &[0; 20]);
     assert_eq!(labels.len(), 20);
 }

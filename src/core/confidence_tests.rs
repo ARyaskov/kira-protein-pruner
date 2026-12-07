@@ -148,7 +148,9 @@ fn header_markers_only_match_header_records() {
     ));
     assert!(line_names_predictor("_ma_qa_metric.name pLDDT"));
     assert!(line_names_predictor("REMARK   1 ESMFOLD V1 MODEL"));
-    assert!(!line_names_predictor("TITLE     LYSOZYME AT 1.5 ANGSTROM RESOLUTION"));
+    assert!(!line_names_predictor(
+        "TITLE     LYSOZYME AT 1.5 ANGSTROM RESOLUTION"
+    ));
     assert!(is_pdb_header_record("TITLE     X"));
     assert!(is_pdb_header_record("REMARK   3 X"));
     assert!(!is_pdb_header_record("ATOM      1  N   LYS A   1"));
@@ -185,7 +187,10 @@ fn experimental_metadata_vetoes_everything_else() {
     assert_eq!(v.kind, BColumnKind::BFactor);
     assert_eq!(v.reason, "experimental_metadata");
     // The flag still overrides the veto for people who know better.
-    assert_eq!(probe.classify(ConfidenceSource::Plddt).kind, BColumnKind::Plddt);
+    assert_eq!(
+        probe.classify(ConfidenceSource::Plddt).kind,
+        BColumnKind::Plddt
+    );
 }
 
 #[test]
@@ -214,17 +219,26 @@ fn short_peptides_are_not_judged_on_cardinality() {
         })
         .collect();
     let probe = probe_from(&rows, false);
-    assert_eq!(probe.classify(ConfidenceSource::Auto).kind, BColumnKind::Plddt);
+    assert_eq!(
+        probe.classify(ConfidenceSource::Auto).kind,
+        BColumnKind::Plddt
+    );
 }
 
 #[test]
 fn experiment_markers_match_records_not_free_text() {
     assert!(line_names_experiment("EXPDTA    X-RAY DIFFRACTION"));
     assert!(line_names_experiment("EXPDTA    ELECTRON MICROSCOPY"));
-    assert!(line_names_experiment("_exptl.method            'ELECTRON MICROSCOPY'"));
+    assert!(line_names_experiment(
+        "_exptl.method            'ELECTRON MICROSCOPY'"
+    ));
     assert!(line_names_experiment("_refine.ls_d_res_high 1.50"));
-    assert!(line_names_experiment("_em_3d_reconstruction.resolution 3.46"));
+    assert!(line_names_experiment(
+        "_em_3d_reconstruction.resolution 3.46"
+    ));
     assert!(!line_names_experiment("EXPDTA    THEORETICAL MODEL"));
-    assert!(!line_names_experiment("TITLE     REFINED AGAINST X-RAY DATA")); // free text
+    assert!(!line_names_experiment(
+        "TITLE     REFINED AGAINST X-RAY DATA"
+    )); // free text
     assert!(!line_names_experiment("_struct.title 'refined structure'"));
 }

@@ -21,17 +21,16 @@ pub fn compute_topology_length_constraints(
     let length = protein.n_res;
 
     let mut reject_code = None;
-    if let Some(min_len) = constraints.expected_min_len.or(cfg.min_len) {
-        if length < min_len {
-            reject_code = Some("gen_sanity:length_mismatch".to_string());
-        }
+    if let Some(min_len) = constraints.expected_min_len.or(cfg.min_len)
+        && length < min_len
+    {
+        reject_code = Some("gen_sanity:length_mismatch".to_string());
     }
-    if reject_code.is_none() {
-        if let Some(max_len) = constraints.expected_max_len.or(cfg.max_len) {
-            if length > max_len {
-                reject_code = Some("gen_sanity:length_mismatch".to_string());
-            }
-        }
+    if reject_code.is_none()
+        && let Some(max_len) = constraints.expected_max_len.or(cfg.max_len)
+        && length > max_len
+    {
+        reject_code = Some("gen_sanity:length_mismatch".to_string());
     }
 
     let mut domain_count = 1usize;
@@ -39,10 +38,10 @@ pub fn compute_topology_length_constraints(
         let graph =
             contact_graph::build_contact_graph_with_chains(protein, mask, CONTACT_CUTOFF, true);
         domain_count = count_components_without_sequential(protein, mask, &graph);
-        if let Some(expected) = constraints.expected_domain_count {
-            if domain_count != expected {
-                reject_code = Some("gen_sanity:topology_mismatch".to_string());
-            }
+        if let Some(expected) = constraints.expected_domain_count
+            && domain_count != expected
+        {
+            reject_code = Some("gen_sanity:topology_mismatch".to_string());
         }
     }
 

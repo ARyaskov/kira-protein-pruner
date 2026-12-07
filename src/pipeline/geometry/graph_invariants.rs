@@ -12,16 +12,16 @@
 //!   * `max_k_core`           — largest k for which a non-empty k-core exists.
 //!   * `max_k_core_size`      — number of residues in that k-core.
 //!   * `core_subgraph_density`— edges inside the core subgraph divided by
-//!                               max possible `C(n_core, 2)`. 0 = empty,
-//!                               1 = complete subgraph.
+//!     max possible `C(n_core, 2)`. 0 = empty,
+//!     1 = complete subgraph.
 //!   * `algebraic_connectivity`— Fiedler value (λ₂) of the normalised
-//!                               Laplacian. Higher = harder to fragment.
-//!                               Estimated by power iteration with
-//!                               deflation; bounded to [0, 2].
+//!     Laplacian. Higher = harder to fragment.
+//!     Estimated by power iteration with
+//!     deflation; bounded to [0, 2].
 //!   * `redundancy_index`     — a single composite scalar combining
-//!                               cycle density + k-core depth + algebraic
-//!                               connectivity (all normalised). Higher means
-//!                               more topologically redundant.
+//!     cycle density + k-core depth + algebraic
+//!     connectivity (all normalised). Higher means
+//!     more topologically redundant.
 //!
 //! Designed to be cheap on miniproteins (<100 aa). Algorithms are O(V+E)
 //! or O(E·iter) — fine for our typical 22-edge graphs.
@@ -66,10 +66,7 @@ impl Default for GraphInvariantsConfig {
     }
 }
 
-pub fn compute(
-    protein: &Protein,
-    cfg: &GraphInvariantsConfig,
-) -> GraphInvariantsReport {
+pub fn compute(protein: &Protein, cfg: &GraphInvariantsConfig) -> GraphInvariantsReport {
     let n = protein.n_res;
     if !cfg.enable || n < 3 {
         return GraphInvariantsReport::default();
@@ -90,7 +87,11 @@ pub fn compute(
 
     let component_count = count_components(&adj);
     let cycle_rank = edge_count as i64 - n as i64 + component_count as i64;
-    let cycle_density = if n > 0 { cycle_rank as f32 / n as f32 } else { 0.0 };
+    let cycle_density = if n > 0 {
+        cycle_rank as f32 / n as f32
+    } else {
+        0.0
+    };
 
     // k-core on the graph already in hand. This used to run the whole
     // per-residue centrality suite — exact Brandes betweenness included,
@@ -142,7 +143,6 @@ pub fn compute(
     }
 }
 
-
 fn count_components(adj: &[Vec<u32>]) -> usize {
     let n = adj.len();
     let mut visited = vec![false; n];
@@ -187,7 +187,7 @@ fn estimate_algebraic_connectivity(adj: &[Vec<u32>], iters: usize) -> f32 {
     for v in 0..n {
         deg[v] = adj[v].len() as f64;
     }
-    if deg.iter().any(|&d| d == 0.0) {
+    if deg.contains(&0.0) {
         return 0.0;
     }
     let inv_sqrt_d: Vec<f64> = deg.iter().map(|d| 1.0 / d.sqrt()).collect();
@@ -206,8 +206,8 @@ fn estimate_algebraic_connectivity(adj: &[Vec<u32>], iters: usize) -> f32 {
     }
 
     let mut x = vec![0.0f64; n];
-    for v in 0..n {
-        x[v] = ((v as f64 + 1.0) * 1.7).sin();
+    for (v, value) in x.iter_mut().enumerate() {
+        *value = ((v as f64 + 1.0) * 1.7).sin();
     }
     deflate(&mut x, &u0);
     let norm_x = (x.iter().map(|v| v * v).sum::<f64>()).sqrt();

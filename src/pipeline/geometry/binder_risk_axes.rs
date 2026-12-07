@@ -12,7 +12,6 @@ use serde::Serialize;
 
 use crate::core::Protein;
 
-
 #[derive(Debug, Serialize, Clone, Default)]
 pub struct LooseCoreReport {
     pub core_residues: usize,
@@ -93,7 +92,6 @@ pub fn compute_loose_core(
         reject_reason: reject,
     }
 }
-
 
 #[derive(Debug, Serialize, Clone, Default)]
 pub struct DomainCompactnessReport {
@@ -201,9 +199,6 @@ pub fn compute_domain_compactness(
     }
 }
 
-
-
-
 #[derive(Debug, Serialize, Clone, Default)]
 pub struct LocalStrainReport {
     pub strained_window_count: usize,
@@ -280,7 +275,6 @@ pub fn compute_local_strain(
         reject_reason: reject,
     }
 }
-
 
 #[derive(Debug, Serialize, Clone, Default)]
 pub struct PlddtReuConflictReport {
@@ -367,7 +361,6 @@ pub fn compute_plddt_reu_conflict(
     }
 }
 
-
 fn count_neighbours_ca(protein: &Protein, mask: &[u8], i: usize, radius: f32) -> usize {
     let r2 = radius * radius;
     let ix = protein.ca_x[i];
@@ -425,7 +418,6 @@ fn count_neighbours_cb(protein: &Protein, mask: &[u8], i: usize, radius: f32) ->
     }
     count
 }
-
 
 #[derive(Debug, Serialize, Clone, Default)]
 pub struct BinderRiskAxesReport {
@@ -485,17 +477,16 @@ pub fn run_binder_risk_axes(
         }
         report.domain_compactness = Some(r);
     }
-    if cfg.local_strain.enable {
-        if let (Some(r1), Some(r2), Some(r3)) =
+    if cfg.local_strain.enable
+        && let (Some(r1), Some(r2), Some(r3)) =
             (rama_outlier_flags, omega_outlier_flags, ca_ca_outlier_flags)
-        {
-            let r = compute_local_strain(protein.n_res, r1, r2, r3, &cfg.local_strain);
-            if let Some(code) = &r.reject_reason {
-                passes = false;
-                reasons.push(code.clone());
-            }
-            report.local_strain = Some(r);
+    {
+        let r = compute_local_strain(protein.n_res, r1, r2, r3, &cfg.local_strain);
+        if let Some(code) = &r.reject_reason {
+            passes = false;
+            reasons.push(code.clone());
         }
+        report.local_strain = Some(r);
     }
     if cfg.plddt_reu_conflict.enable {
         let r = compute_plddt_reu_conflict(protein, rosetta_reu_sidecar, &cfg.plddt_reu_conflict);

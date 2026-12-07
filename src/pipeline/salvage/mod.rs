@@ -56,90 +56,45 @@ pub struct SalvageCandidate {
     pub salvage_score: SalvageScore,
 }
 
+/// Settings for the salvage-candidate stage.
+pub struct SalvageConfig {
+    pub min_len: usize,
+    pub top_k: usize,
+    pub min_score: Option<f32>,
+    pub target_len: usize,
+    pub max_loop_fraction: f32,
+    pub min_loop_fraction: f32,
+    pub emit_dir: Option<PathBuf>,
+    pub rg_min_mult: f32,
+    pub rg_max_mult: f32,
+    pub min_contacts: f32,
+    pub max_fragments: usize,
+    pub min_helix_len: usize,
+    pub min_strand_len: usize,
+    pub min_hlh: usize,
+    pub long_loop_min_len: usize,
+    pub domain_min_residues: usize,
+    pub domain_min_density: f32,
+    pub enable_stage3_0: bool,
+    pub enable_stage3_1: bool,
+    pub enable_stage3_2: bool,
+    pub enable_stage3_3: bool,
+    pub enable_stage4_0: bool,
+    pub allow_multidomain: bool,
+    pub geometry_config: Option<GeometryConfig>,
+    pub interface_config: Option<InterfaceConfig>,
+}
+
 pub struct Stage3SalvageCandidates {
-    min_len: usize,
-    top_k: usize,
-    min_score: Option<f32>,
-    target_len: usize,
-    max_loop_fraction: f32,
-    min_loop_fraction: f32,
-    emit_dir: Option<PathBuf>,
+    config: SalvageConfig,
     emit_mmcif_dir: Option<PathBuf>,
-    rg_min_mult: f32,
-    rg_max_mult: f32,
-    min_contacts: f32,
-    max_fragments: usize,
-    min_helix_len: usize,
-    min_strand_len: usize,
-    min_hlh: usize,
-    long_loop_min_len: usize,
-    domain_min_residues: usize,
-    domain_min_density: f32,
-    enable_stage3_0: bool,
-    enable_stage3_1: bool,
-    enable_stage3_2: bool,
-    enable_stage3_3: bool,
-    enable_stage4_0: bool,
-    allow_multidomain: bool,
-    geometry_config: Option<GeometryConfig>,
-    interface_config: Option<InterfaceConfig>,
 }
 
 impl Stage3SalvageCandidates {
-    pub fn new(
-        min_len: usize,
-        top_k: usize,
-        min_score: Option<f32>,
-        target_len: usize,
-        max_loop_fraction: f32,
-        min_loop_fraction: f32,
-        emit_dir: Option<PathBuf>,
-        rg_min_mult: f32,
-        rg_max_mult: f32,
-        min_contacts: f32,
-        max_fragments: usize,
-        min_helix_len: usize,
-        min_strand_len: usize,
-        min_hlh: usize,
-        long_loop_min_len: usize,
-        domain_min_residues: usize,
-        domain_min_density: f32,
-        enable_stage3_0: bool,
-        enable_stage3_1: bool,
-        enable_stage3_2: bool,
-        enable_stage3_3: bool,
-        enable_stage4_0: bool,
-        allow_multidomain: bool,
-        geometry_config: Option<GeometryConfig>,
-        interface_config: Option<InterfaceConfig>,
-    ) -> Self {
+    pub fn new(config: SalvageConfig) -> Self {
         Self {
-            min_len,
-            top_k,
-            min_score,
-            target_len,
-            max_loop_fraction,
-            min_loop_fraction,
-            emit_dir,
+            config,
             emit_mmcif_dir: None,
-            rg_min_mult,
-            rg_max_mult,
-            min_contacts,
-            max_fragments,
-            min_helix_len,
-            min_strand_len,
-            min_hlh,
-            long_loop_min_len,
-            domain_min_residues,
-            domain_min_density,
-            enable_stage3_0,
-            enable_stage3_1,
-            enable_stage3_2,
-            enable_stage3_3,
-            enable_stage4_0,
-            allow_multidomain,
-            geometry_config,
-            interface_config,
         }
     }
 
@@ -156,6 +111,7 @@ impl Stage for Stage3SalvageCandidates {
 
     fn run(&self, _inputs: &[PathBuf], batch: &mut Batch, report: &mut RunReport) -> Result<()> {
         batch.check_entries(report)?;
+        let config = &self.config;
         batch.require_masks()?;
 
         // Candidate collection is independent per protein; a batch runs
@@ -175,30 +131,30 @@ impl Stage for Stage3SalvageCandidates {
                 let candidates = collect_candidates(
                     item.protein(),
                     item.mask(),
-                    self.min_len,
-                    self.rg_min_mult,
-                    self.rg_max_mult,
-                    self.min_contacts,
-                    self.max_fragments,
-                    self.min_helix_len,
-                    self.min_strand_len,
-                    self.max_loop_fraction,
-                    self.min_loop_fraction,
-                    self.min_hlh,
-                    self.long_loop_min_len,
-                    self.target_len,
-                    self.min_score,
-                    self.domain_min_residues,
-                    self.domain_min_density,
-                    self.enable_stage3_0,
-                    self.enable_stage3_1,
-                    self.enable_stage3_2,
-                    self.enable_stage3_3,
-                    self.enable_stage4_0,
-                    self.allow_multidomain,
+                    config.min_len,
+                    config.rg_min_mult,
+                    config.rg_max_mult,
+                    config.min_contacts,
+                    config.max_fragments,
+                    config.min_helix_len,
+                    config.min_strand_len,
+                    config.max_loop_fraction,
+                    config.min_loop_fraction,
+                    config.min_hlh,
+                    config.long_loop_min_len,
+                    config.target_len,
+                    config.min_score,
+                    config.domain_min_residues,
+                    config.domain_min_density,
+                    config.enable_stage3_0,
+                    config.enable_stage3_1,
+                    config.enable_stage3_2,
+                    config.enable_stage3_3,
+                    config.enable_stage4_0,
+                    config.allow_multidomain,
                     labels,
-                    self.geometry_config.as_ref(),
-                    self.interface_config.as_ref(),
+                    config.geometry_config.as_ref(),
+                    config.interface_config.as_ref(),
                 )?;
                 if emit_stats {
                     eprintln!(
@@ -225,11 +181,11 @@ impl Stage for Stage3SalvageCandidates {
                     .then_with(|| a.start_res.cmp(&b.start_res))
             });
 
-            if self.top_k > 0 && candidates.len() > self.top_k {
-                candidates.truncate(self.top_k);
+            if config.top_k > 0 && candidates.len() > config.top_k {
+                candidates.truncate(config.top_k);
             }
 
-            if let Some(dir) = &self.emit_dir {
+            if let Some(dir) = &config.emit_dir {
                 emit_candidates(
                     dir,
                     &report.entries[idx].input,
@@ -251,9 +207,9 @@ impl Stage for Stage3SalvageCandidates {
             let entry = &mut report.entries[idx];
             let (ready_count, best_ready) = ready_summary(
                 candidates.as_slice(),
-                self.min_len,
-                self.min_contacts,
-                self.max_loop_fraction,
+                config.min_len,
+                config.min_contacts,
+                config.max_loop_fraction,
             );
             entry.salvage_ready_count = Some(ready_count);
             entry.salvage_best_ready = Some(best_ready);
@@ -470,11 +426,13 @@ fn analyse_segment(
             &sub,
             &sub_mask,
             l,
-            min_helix_len,
-            min_strand_len,
-            max_loop_fraction,
-            min_hlh,
-            long_loop_min_len,
+            &crate::pipeline::secondary::Stage2Secondary::new(
+                min_helix_len,
+                min_strand_len,
+                max_loop_fraction,
+                min_hlh,
+                long_loop_min_len,
+            ),
         )?,
         None => crate::pipeline::secondary::compute_secondary_stats(
             &sub,
@@ -496,10 +454,10 @@ fn analyse_segment(
         max_loop_fraction,
         min_loop_fraction,
     );
-    if let Some(min_score) = min_score {
-        if score.score < min_score {
-            return Ok(None);
-        }
+    if let Some(min_score) = min_score
+        && score.score < min_score
+    {
+        return Ok(None);
     }
 
     // --- domain detection and the multi-domain filter ------------------
@@ -747,59 +705,58 @@ fn write_candidate_pdb<W: Write>(
         // Keep the author numbering so the fragment can be mapped back onto
         // the input structure (and onto UniProt/annotations) without a
         // lookup table.
-        let res_seq = protein.auth_seq(idx);
-        let ins_code = protein.ins_code_of(idx).unwrap_or(' ');
-        let res_name = crate::core::residues::three_letter(protein.aa[idx]);
+        let residue = PdbResidue {
+            name: crate::core::residues::three_letter(protein.aa[idx]),
+            chain_id,
+            seq: protein.auth_seq(idx),
+            ins_code: protein.ins_code_of(idx).unwrap_or(' '),
+        };
         write_atom(
             out,
             serial,
             "N",
-            res_name,
-            chain_id,
-            res_seq,
-            ins_code,
-            protein.n_x[idx] + offset_x,
-            protein.n_y[idx] + offset_y,
-            protein.n_z[idx] + offset_z,
+            &residue,
+            [
+                protein.n_x[idx] + offset_x,
+                protein.n_y[idx] + offset_y,
+                protein.n_z[idx] + offset_z,
+            ],
         )?;
         serial += 1;
         write_atom(
             out,
             serial,
             "CA",
-            res_name,
-            chain_id,
-            res_seq,
-            ins_code,
-            protein.ca_x[idx] + offset_x,
-            protein.ca_y[idx] + offset_y,
-            protein.ca_z[idx] + offset_z,
+            &residue,
+            [
+                protein.ca_x[idx] + offset_x,
+                protein.ca_y[idx] + offset_y,
+                protein.ca_z[idx] + offset_z,
+            ],
         )?;
         serial += 1;
         write_atom(
             out,
             serial,
             "C",
-            res_name,
-            chain_id,
-            res_seq,
-            ins_code,
-            protein.c_x[idx] + offset_x,
-            protein.c_y[idx] + offset_y,
-            protein.c_z[idx] + offset_z,
+            &residue,
+            [
+                protein.c_x[idx] + offset_x,
+                protein.c_y[idx] + offset_y,
+                protein.c_z[idx] + offset_z,
+            ],
         )?;
         serial += 1;
         write_atom(
             out,
             serial,
             "O",
-            res_name,
-            chain_id,
-            res_seq,
-            ins_code,
-            protein.o_x[idx] + offset_x,
-            protein.o_y[idx] + offset_y,
-            protein.o_z[idx] + offset_z,
+            &residue,
+            [
+                protein.o_x[idx] + offset_x,
+                protein.o_y[idx] + offset_y,
+                protein.o_z[idx] + offset_z,
+            ],
         )?;
         serial += 1;
     }
@@ -807,17 +764,19 @@ fn write_candidate_pdb<W: Write>(
     Ok(())
 }
 
+struct PdbResidue<'a> {
+    name: &'a str,
+    chain_id: char,
+    seq: i32,
+    ins_code: char,
+}
+
 fn write_atom<W: Write>(
     out: &mut W,
     serial: usize,
     name: &str,
-    res_name: &str,
-    chain_id: char,
-    res_seq: i32,
-    ins_code: char,
-    x: f32,
-    y: f32,
-    z: f32,
+    residue: &PdbResidue<'_>,
+    [x, y, z]: [f32; 3],
 ) -> Result<()> {
     if x.is_nan() || y.is_nan() || z.is_nan() {
         return Ok(());
@@ -836,10 +795,10 @@ fn write_atom<W: Write>(
         out,
         "ATOM  {} {padded_name} {:>3} {}{}{}   {:>8.3}{:>8.3}{:>8.3}  1.00  0.00          {:>2}",
         hybrid36(5, serial as i64),
-        res_name,
-        chain_id,
-        hybrid36(4, res_seq as i64),
-        ins_code,
+        residue.name,
+        residue.chain_id,
+        hybrid36(4, residue.seq as i64),
+        residue.ins_code,
         x,
         y,
         z,
@@ -908,10 +867,13 @@ mod writer_tests {
     #[test]
     fn atom_line_has_fixed_columns() {
         let mut buf = Vec::new();
-        super::write_atom(
-            &mut buf, 123456, "CA", "GLY", 'B', 12345, ' ', 1.0, -2.5, 300.125,
-        )
-        .unwrap();
+        let residue = super::PdbResidue {
+            name: "GLY",
+            chain_id: 'B',
+            seq: 12345,
+            ins_code: ' ',
+        };
+        super::write_atom(&mut buf, 123456, "CA", &residue, [1.0, -2.5, 300.125]).unwrap();
         let line = String::from_utf8(buf).unwrap();
         let line = line.trim_end_matches('\n');
         assert_eq!(&line[0..6], "ATOM  ");

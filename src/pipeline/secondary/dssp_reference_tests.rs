@@ -44,16 +44,19 @@ struct Agreement {
     strand_fraction: f32,
 }
 
-fn agreement(protein: &crate::core::Protein, labels: &[u8], reference: &HashMap<(u8, i32), u8>) -> Agreement {
+fn agreement(
+    protein: &crate::core::Protein,
+    labels: &[u8],
+    reference: &HashMap<(u8, i32), u8>,
+) -> Agreement {
     let mut agree = 0usize;
     let mut total = 0usize;
     let (mut h_hit, mut h_ref) = (0usize, 0usize);
     let (mut e_hit, mut e_ref) = (0usize, 0usize);
     let (mut h_pred, mut e_pred) = (0usize, 0usize);
-    for i in 0..protein.n_res {
+    for (i, &p) in labels[..protein.n_res].iter().enumerate() {
         let key = (protein.auth_chain(i).as_bytes()[0], protein.auth_seq(i));
         let r = reference.get(&key).copied().unwrap_or(0);
-        let p = labels[i];
         total += 1;
         if p == r {
             agree += 1;
@@ -92,14 +95,25 @@ fn run(name: &str) -> (Agreement, Agreement) {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(name);
     let (protein, _) = load_pdb(&path).expect("load");
     let reference = depositor_labels(&path);
-    assert!(!reference.is_empty(), "{name} carries no HELIX/SHEET records");
+    assert!(
+        !reference.is_empty(),
+        "{name} carries no HELIX/SHEET records"
+    );
     let mask = vec![0u8; protein.n_res];
     let dssp = agreement(&protein, &compute_dssp_labels(&protein, &mask), &reference);
     let ca = agreement(&protein, &ca_heuristic_labels(&protein, &mask), &reference);
     eprintln!(
         "{name}: DSSP Q3={:.3} helix_recall={:.3} strand_recall={:.3} (H {:.3}, E {:.3}) | CA heuristic Q3={:.3} helix_recall={:.3} strand_recall={:.3} (H {:.3}, E {:.3})",
-        dssp.q3, dssp.helix_recall, dssp.strand_recall, dssp.helix_fraction, dssp.strand_fraction,
-        ca.q3, ca.helix_recall, ca.strand_recall, ca.helix_fraction, ca.strand_fraction
+        dssp.q3,
+        dssp.helix_recall,
+        dssp.strand_recall,
+        dssp.helix_fraction,
+        dssp.strand_fraction,
+        ca.q3,
+        ca.helix_recall,
+        ca.strand_recall,
+        ca.helix_fraction,
+        ca.strand_fraction
     );
     (dssp, ca)
 }
@@ -110,8 +124,16 @@ fn run(name: &str) -> (Agreement, Agreement) {
 fn lysozyme_agrees_with_depositor_records() {
     let (dssp, ca) = run("1AKI.pdb");
     assert!(dssp.q3 >= 0.85, "DSSP Q3 on 1AKI = {:.3}", dssp.q3);
-    assert!(dssp.helix_recall >= 0.85, "helix recall {:.3}", dssp.helix_recall);
-    assert!(dssp.strand_recall >= 0.60, "strand recall {:.3}", dssp.strand_recall);
+    assert!(
+        dssp.helix_recall >= 0.85,
+        "helix recall {:.3}",
+        dssp.helix_recall
+    );
+    assert!(
+        dssp.strand_recall >= 0.60,
+        "strand recall {:.3}",
+        dssp.strand_recall
+    );
     assert!(
         dssp.q3 > ca.q3,
         "DSSP ({:.3}) should beat the CA heuristic ({:.3})",
@@ -126,7 +148,11 @@ fn lysozyme_agrees_with_depositor_records() {
 fn spike_agrees_with_depositor_records() {
     let (dssp, ca) = run("6VSB.pdb");
     assert!(dssp.q3 >= 0.80, "DSSP Q3 on 6VSB = {:.3}", dssp.q3);
-    assert!(dssp.strand_recall >= 0.70, "strand recall {:.3}", dssp.strand_recall);
+    assert!(
+        dssp.strand_recall >= 0.70,
+        "strand recall {:.3}",
+        dssp.strand_recall
+    );
     assert!(dssp.q3 > ca.q3, "DSSP {:.3} vs CA {:.3}", dssp.q3, ca.q3);
 }
 
@@ -155,7 +181,11 @@ fn lysozyme_named_segments() {
         assert_eq!(at(r), DsspCode::E, "A{r} should be strand");
     }
     let g_count = (20..=22).filter(|&r| at(r) == DsspCode::G).count();
-    assert!(g_count >= 2, "A20–A22 is a 3₁₀ helix, got {:?}", (20..=22).map(at).collect::<Vec<_>>());
+    assert!(
+        g_count >= 2,
+        "A20–A22 is a 3₁₀ helix, got {:?}",
+        (20..=22).map(at).collect::<Vec<_>>()
+    );
 }
 
 /// No helix, turn or strand may span an unmodelled gap: the residues on the

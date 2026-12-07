@@ -133,16 +133,15 @@ fn process_one(
     opts: &CentralityOptions,
     max_bytes: u64,
 ) -> Result<Vec<per_residue::ResidueRow>> {
-    if max_bytes > 0 {
-        if let Ok(meta) = path.metadata() {
-            if meta.len() > max_bytes {
-                anyhow::bail!(
-                    "file exceeds max_input_bytes ({} > {})",
-                    meta.len(),
-                    max_bytes
-                );
-            }
-        }
+    if max_bytes > 0
+        && let Ok(meta) = path.metadata()
+        && meta.len() > max_bytes
+    {
+        anyhow::bail!(
+            "file exceeds max_input_bytes ({} > {})",
+            meta.len(),
+            max_bytes
+        );
     }
 
     let (protein, _) = load_structure(path).with_context(|| format!("parse {}", path.display()))?;

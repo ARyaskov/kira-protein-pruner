@@ -17,7 +17,7 @@ struct Cli {
 #[derive(Subcommand)]
 enum Commands {
     #[command(about = "Run PDB/mmCIF pruner pipeline")]
-    Run(RunArgs),
+    Run(Box<RunArgs>),
     #[command(
         name = "per-residue-batch",
         about = "Extract per-residue features for many proteins in one process \
@@ -32,7 +32,7 @@ fn main() -> Result<()> {
     let start = Instant::now();
 
     let result = match cli.command {
-        Commands::Run(args) => cmd_run(args),
+        Commands::Run(args) => cmd_run(*args),
         Commands::PerResidueBatch(args) => cmd_per_residue_batch(args),
     };
 

@@ -91,11 +91,7 @@ fn sphere_points() -> [[f32; 3]; POINTS] {
         let z = 1.0 - 2.0 * (i as f64 + 0.5) / POINTS as f64;
         let r = (1.0 - z * z).max(0.0).sqrt();
         let theta = golden * i as f64;
-        *p = [
-            (r * theta.cos()) as f32,
-            (r * theta.sin()) as f32,
-            z as f32,
-        ];
+        *p = [(r * theta.cos()) as f32, (r * theta.sin()) as f32, z as f32];
     }
     pts
 }

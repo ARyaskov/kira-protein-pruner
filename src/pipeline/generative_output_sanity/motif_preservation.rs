@@ -34,17 +34,16 @@ pub fn compute_motif_preservation(
         if mask.get(motif.index).copied().unwrap_or(1) != 0 {
             continue;
         }
-        if let Some(chain) = motif.chain.as_deref() {
-            if chain.as_bytes().first().copied() != Some(protein.chain_id[motif.index]) {
-                continue;
-            }
+        if let Some(chain) = motif.chain.as_deref()
+            && chain.as_bytes().first().copied() != Some(protein.chain_id[motif.index])
+        {
+            continue;
         }
-        if let Some(aa) = motif.aa.as_deref() {
-            if let Some(expected) = aa_one_letter(aa) {
-                if protein.aa[motif.index] != expected {
-                    continue;
-                }
-            }
+        if let Some(aa) = motif.aa.as_deref()
+            && let Some(expected) = aa_one_letter(aa)
+            && protein.aa[motif.index] != expected
+        {
+            continue;
         }
         preserved += 1;
     }
@@ -97,8 +96,9 @@ fn aa_one_letter(code: &str) -> Option<u8> {
                 bytes[2].to_ascii_uppercase(),
             ]
         };
-        if let Some(idx) = crate::core::residues::aa_index(std::str::from_utf8(&upper3).unwrap_or(""))
-            .filter(|&idx| idx < 20)
+        if let Some(idx) =
+            crate::core::residues::aa_index(std::str::from_utf8(&upper3).unwrap_or(""))
+                .filter(|&idx| idx < 20)
         {
             return Some(idx);
         }
@@ -149,16 +149,16 @@ fn count_distance_breaks(protein: &Protein, distances: &[MotifDistance]) -> usiz
         }
         let dist2 = ca_dist2(protein, d.i, d.j);
         let dist = dist2.sqrt();
-        if let Some(min_d) = d.min_dist {
-            if dist < min_d {
-                broken += 1;
-                continue;
-            }
+        if let Some(min_d) = d.min_dist
+            && dist < min_d
+        {
+            broken += 1;
+            continue;
         }
-        if let Some(max_d) = d.max_dist {
-            if dist > max_d {
-                broken += 1;
-            }
+        if let Some(max_d) = d.max_dist
+            && dist > max_d
+        {
+            broken += 1;
         }
     }
     broken

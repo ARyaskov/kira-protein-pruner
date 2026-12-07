@@ -112,10 +112,10 @@ impl Stage for Stage1BadRegions {
                     }
                     let region_len = end_res - start_res + 1;
                     total_bad_residues += region_len;
-                    if let Some(max_len) = self.max_region_len {
-                        if region_len > max_len {
-                            reject = true;
-                        }
+                    if let Some(max_len) = self.max_region_len
+                        && region_len > max_len
+                    {
+                        reject = true;
                     }
                     regions.push(BadRegion {
                         chain_id: chain.chain_id,

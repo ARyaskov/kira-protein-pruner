@@ -162,6 +162,8 @@ pub(crate) fn read_pae(path: &Path, protein: &Protein) -> Result<PAE> {
     Ok(pae)
 }
 
+type TokenProjection = (usize, Vec<usize>);
+
 #[derive(Deserialize)]
 struct PaeEnvelope<'a> {
     #[serde(borrow)]
@@ -173,7 +175,7 @@ struct PaeEnvelope<'a> {
 }
 
 impl<'a> PaeEnvelope<'a> {
-    fn matrix(self, protein: &Protein) -> Result<(&'a str, Option<(usize, Vec<usize>)>)> {
+    fn matrix(self, protein: &Protein) -> Result<(&'a str, Option<TokenProjection>)> {
         let raw = self
             .pae
             .or(self.predicted_aligned_error)

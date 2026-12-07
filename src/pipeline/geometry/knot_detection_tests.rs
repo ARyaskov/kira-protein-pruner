@@ -21,7 +21,10 @@ fn trefoil_like() -> Vec<[f32; 3]> {
 fn straight_chain_simplifies_to_two() {
     let p = straight_chain(20);
     let remaining = kmt_simplify(&p);
-    assert!(remaining <= 3, "straight chain should reduce, got {remaining}");
+    assert!(
+        remaining <= 3,
+        "straight chain should reduce, got {remaining}"
+    );
 }
 
 #[test]
@@ -34,7 +37,10 @@ fn random_unknot_reduces() {
         })
         .collect();
     let remaining = kmt_simplify(&p);
-    assert!(remaining <= 4, "planar unknot should reduce, got {remaining}");
+    assert!(
+        remaining <= 4,
+        "planar unknot should reduce, got {remaining}"
+    );
 }
 
 #[test]
@@ -65,6 +71,6 @@ fn knot_detection_runs_on_protein() {
     prot.o_y = vec![f32::NAN; 30];
     prot.o_z = vec![f32::NAN; 30];
     prot.plddt = Some(vec![100.0; 30]);
-    let r = compute_knot(&prot, &vec![0; 30], &KnotConfig::default());
+    let r = compute_knot(&prot, &[0; 30], &KnotConfig::default());
     assert!(!r.knot_detected, "straight protein flagged as knotted");
 }

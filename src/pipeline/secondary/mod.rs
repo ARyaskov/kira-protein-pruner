@@ -167,27 +167,28 @@ pub(crate) fn compute_secondary_stats_from_labels(
     protein: &crate::core::Protein,
     mask: &[u8],
     labels: &[u8],
-    min_helix_len: usize,
-    min_strand_len: usize,
-    max_loop_fraction: f32,
-    min_hlh: usize,
-    long_loop_min_len: usize,
+    thresholds: &Stage2Secondary,
 ) -> Result<(Stage2SecondaryStats, Option<String>)> {
     let n = protein.n_res;
     if n < 4 || mask.len() != n || labels.len() != n {
         return Ok((empty_secondary_stats(), None));
     }
-    let effective =
-        apply_secondary_thresholds(protein, mask, labels, min_helix_len, min_strand_len);
+    let effective = apply_secondary_thresholds(
+        protein,
+        mask,
+        labels,
+        thresholds.min_helix_len,
+        thresholds.min_strand_len,
+    );
     let (stats, _) = secondary_stats_core(
         protein,
         mask,
         &effective,
-        min_helix_len,
-        min_strand_len,
-        long_loop_min_len,
+        thresholds.min_helix_len,
+        thresholds.min_strand_len,
+        thresholds.long_loop_min_len,
     );
-    let reject = classify_reject(&stats, max_loop_fraction, min_hlh);
+    let reject = classify_reject(&stats, thresholds.max_loop_fraction, thresholds.min_hlh);
     Ok((stats, reject))
 }
 
@@ -556,15 +557,17 @@ pub(crate) fn ca_heuristic_labels(protein: &crate::core::Protein, mask: &[u8]) -
             continue;
         }
         let angle = ca_angle(
-            protein.ca_x[i - 1],
-            protein.ca_y[i - 1],
-            protein.ca_z[i - 1],
-            protein.ca_x[i],
-            protein.ca_y[i],
-            protein.ca_z[i],
-            protein.ca_x[i + 1],
-            protein.ca_y[i + 1],
-            protein.ca_z[i + 1],
+            [
+                protein.ca_x[i - 1],
+                protein.ca_y[i - 1],
+                protein.ca_z[i - 1],
+            ],
+            [protein.ca_x[i], protein.ca_y[i], protein.ca_z[i]],
+            [
+                protein.ca_x[i + 1],
+                protein.ca_y[i + 1],
+                protein.ca_z[i + 1],
+            ],
         );
         let d_i_i3 = ca_distance(
             protein.ca_x[i - 1],
@@ -574,9 +577,9 @@ pub(crate) fn ca_heuristic_labels(protein: &crate::core::Protein, mask: &[u8]) -
             protein.ca_y[i + 2],
             protein.ca_z[i + 2],
         );
-        if angle >= 85.0 && angle <= 105.0 && d_i_i3 >= 5.0 && d_i_i3 <= 6.0 {
+        if (85.0..=105.0).contains(&angle) && (5.0..=6.0).contains(&d_i_i3) {
             labels[i] = 1;
-        } else if angle >= 120.0 && angle <= 150.0 && d_i_i3 >= 9.5 && d_i_i3 <= 11.5 {
+        } else if (120.0..=150.0).contains(&angle) && (9.5..=11.5).contains(&d_i_i3) {
             labels[i] = 2;
         }
     }
@@ -676,26 +679,13 @@ pub(crate) fn apply_secondary_thresholds(
             min_strand_len
         };
         if len < min_len {
-            let start = i - len;
-            for idx in start..(start + len) {
-                effective[idx] = 0;
-            }
+            effective[i - len..i].fill(0);
         }
     }
     effective
 }
 
-fn ca_angle(
-    ax: f32,
-    ay: f32,
-    az: f32,
-    bx: f32,
-    by: f32,
-    bz: f32,
-    cx: f32,
-    cy: f32,
-    cz: f32,
-) -> f32 {
+fn ca_angle([ax, ay, az]: [f32; 3], [bx, by, bz]: [f32; 3], [cx, cy, cz]: [f32; 3]) -> f32 {
     let v1x = ax - bx;
     let v1y = ay - by;
     let v1z = az - bz;

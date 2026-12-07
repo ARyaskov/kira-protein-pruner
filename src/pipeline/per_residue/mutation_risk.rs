@@ -141,9 +141,7 @@ impl MutationRiskClass {
             MutationRiskClass::BulkyAromaticInsertionInDeepCore => {
                 "bulky_aromatic_insertion_in_deep_core"
             }
-            MutationRiskClass::DeepCoreCorePackingDisruption => {
-                "deep_core_core_packing_disruption"
-            }
+            MutationRiskClass::DeepCoreCorePackingDisruption => "deep_core_core_packing_disruption",
             MutationRiskClass::BoundaryLockDisruption => "boundary_lock_disruption",
             MutationRiskClass::GlycineHelicalPackingRestoration => {
                 "glycine_helical_packing_restoration"
@@ -213,11 +211,7 @@ pub fn position_risk_tier(loc: LocationType) -> RiskTier {
 /// This is the function consumed by the per-residue TSV column
 /// `position_risk_tier`. The simpler [`position_risk_tier`] is retained for
 /// callers that only have the `LocationType`.
-pub fn position_risk_tier_full(
-    loc: LocationType,
-    plddt: f32,
-    is_metal_anchor: bool,
-) -> RiskTier {
+pub fn position_risk_tier_full(loc: LocationType, plddt: f32, is_metal_anchor: bool) -> RiskTier {
     if plddt.is_finite() && plddt < 50.0 {
         return RiskTier::IdrUncertain;
     }
@@ -237,7 +231,6 @@ pub fn classify_mutation(ctx: ResidueContext, mut_aa: u8) -> MutationRisk {
     let wt = ctx.wt_aa;
     let mt = mut_aa;
     let loc = ctx.location_type;
-
 
     if ctx.plddt.is_finite() && ctx.plddt < 50.0 {
         return MutationRisk {
@@ -488,7 +481,6 @@ pub fn betweenness_percentile(betweenness: &[f32]) -> Vec<f32> {
     }
     rank
 }
-
 
 const AA_G: u8 = 5;
 const AA_W: u8 = 18;

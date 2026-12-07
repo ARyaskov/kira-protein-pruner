@@ -167,10 +167,8 @@ fn can_remove_triangle(p: &[[f32; 3]], i: usize) -> bool {
     let b = p[i];
     let c = p[i + 1];
     for k in 0..n - 1 {
-        if k + 1 >= i - 0 && k <= i + 1 {
-            if k >= i.saturating_sub(2) && k <= i + 1 {
-                continue;
-            }
+        if k + 1 >= i && k <= i + 1 && k >= i.saturating_sub(2) && k <= i + 1 {
+            continue;
         }
         let s0 = p[k];
         let s1 = p[k + 1];

@@ -13,8 +13,18 @@ fn ca_only(points: &[[f32; 3]]) -> Protein {
     p.ca_y = points.iter().map(|q| q[1]).collect();
     p.ca_z = points.iter().map(|q| q[2]).collect();
     for v in [
-        &mut p.n_x, &mut p.n_y, &mut p.n_z, &mut p.c_x, &mut p.c_y, &mut p.c_z,
-        &mut p.o_x, &mut p.o_y, &mut p.o_z, &mut p.cb_x, &mut p.cb_y, &mut p.cb_z,
+        &mut p.n_x,
+        &mut p.n_y,
+        &mut p.n_z,
+        &mut p.c_x,
+        &mut p.c_y,
+        &mut p.c_z,
+        &mut p.o_x,
+        &mut p.o_y,
+        &mut p.o_z,
+        &mut p.cb_x,
+        &mut p.cb_y,
+        &mut p.cb_z,
     ] {
         *v = vec![f32::NAN; n];
     }
@@ -42,9 +52,9 @@ fn two_overlapping_atoms_match_the_spherical_cap_formula() {
     let full = 4.0 * std::f32::consts::PI * big_r * big_r;
     let cap = 2.0 * std::f32::consts::PI * big_r * (big_r - d / 2.0);
     let expected = full - cap;
-    for i in 0..2 {
-        let err = (r.residue_sasa[i] - expected).abs() / expected;
-        assert!(err < 0.03, "atom {i}: {} vs {expected} ({err:.3})", r.residue_sasa[i]);
+    for (i, &sasa) in r.residue_sasa[..2].iter().enumerate() {
+        let err = (sasa - expected).abs() / expected;
+        assert!(err < 0.03, "atom {i}: {sasa} vs {expected} ({err:.3})");
     }
 }
 
@@ -60,7 +70,11 @@ fn an_enclosed_atom_has_no_area() {
     let p = ca_only(&pts);
     let mask = vec![0u8; pts.len()];
     let r = compute(&p, &mask);
-    assert!(r.residue_sasa[0] < 1e-3, "enclosed area {}", r.residue_sasa[0]);
+    assert!(
+        r.residue_sasa[0] < 1e-3,
+        "enclosed area {}",
+        r.residue_sasa[0]
+    );
     assert!(r.relative_sasa[0] < 1e-3);
 }
 

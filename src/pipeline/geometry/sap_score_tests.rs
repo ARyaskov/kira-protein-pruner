@@ -41,8 +41,10 @@ fn hydrophobic_burst_rejects() {
         p.ca_x[k] = (k as f32) * 1.5;
     }
     p.populate_cb();
-    let mut cfg = SapConfig::default();
-    cfg.max_sap_threshold = 1.0;
+    let cfg = SapConfig {
+        max_sap_threshold: 1.0,
+        ..Default::default()
+    };
     let r = compute_sap_score(&p, &vec![0; p.n_res], &cfg);
     assert!(r.max_sap > 1.0, "expected high SAP, got {}", r.max_sap);
     assert!(!r.passes_thresholds);
@@ -51,12 +53,14 @@ fn hydrophobic_burst_rejects() {
 #[test]
 fn arginine_chain_has_zero_sap() {
     let mut p = alanine_chain(20);
-    for k in 0..20 {
-        p.aa[k] = 14;
-    }
+    p.aa[..20].fill(14);
     p.populate_cb();
     let r = compute_sap_score(&p, &vec![0; p.n_res], &SapConfig::default());
-    assert!(r.max_sap.abs() < 1e-3, "expected ~0 SAP for Arg, got {}", r.max_sap);
+    assert!(
+        r.max_sap.abs() < 1e-3,
+        "expected ~0 SAP for Arg, got {}",
+        r.max_sap
+    );
 }
 
 /// Calibration guard: a soluble native enzyme passes, and the same backbone
@@ -70,14 +74,26 @@ fn native_passes_and_all_leucine_surface_fails() {
     let cfg = SapConfig::default();
 
     let native = compute_sap_score(&protein, &mask, &cfg);
-    assert!(native.passes_thresholds, "native: {:?} max {}", native.reject_reason, native.max_sap);
+    assert!(
+        native.passes_thresholds,
+        "native: {:?} max {}",
+        native.reject_reason, native.max_sap
+    );
     assert!(native.max_sap < cfg.max_sap_threshold);
 
     for aa in protein.aa.iter_mut() {
         *aa = 9; // LEU
     }
     let leu = compute_sap_score(&protein, &mask, &cfg);
-    assert!(!leu.passes_thresholds, "all-Leu should fail, max {}", leu.max_sap);
+    assert!(
+        !leu.passes_thresholds,
+        "all-Leu should fail, max {}",
+        leu.max_sap
+    );
     assert!(leu.max_sap > native.max_sap + 0.5);
-    assert!(leu.sap_high_fraction > 0.3, "high fraction {}", leu.sap_high_fraction);
+    assert!(
+        leu.sap_high_fraction > 0.3,
+        "high fraction {}",
+        leu.sap_high_fraction
+    );
 }

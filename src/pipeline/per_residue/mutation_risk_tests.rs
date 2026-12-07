@@ -45,11 +45,20 @@ fn classify(loc: LocationType, wt: char, mt: char, ss: u8, betw_pct: f32) -> Mut
 
 #[test]
 fn position_risk_ladder() {
-    assert_eq!(position_risk_tier(LocationType::DeepCore), RiskTier::VeryHigh);
+    assert_eq!(
+        position_risk_tier(LocationType::DeepCore),
+        RiskTier::VeryHigh
+    );
     assert_eq!(position_risk_tier(LocationType::MidCore), RiskTier::High);
-    assert_eq!(position_risk_tier(LocationType::BoundaryLock), RiskTier::High);
+    assert_eq!(
+        position_risk_tier(LocationType::BoundaryLock),
+        RiskTier::High
+    );
     assert_eq!(position_risk_tier(LocationType::Bridge), RiskTier::Moderate);
-    assert_eq!(position_risk_tier(LocationType::SurfaceBridge), RiskTier::Moderate);
+    assert_eq!(
+        position_risk_tier(LocationType::SurfaceBridge),
+        RiskTier::Moderate
+    );
     assert_eq!(position_risk_tier(LocationType::Other), RiskTier::Low);
 }
 
@@ -252,9 +261,7 @@ fn position_tier_full_passthrough() {
 
 #[test]
 fn aa_index_round_trip() {
-    for (c, idx) in [
-        ('A', 0), ('C', 1), ('G', 5), ('L', 9), ('W', 18), ('Y', 19),
-    ] {
+    for (c, idx) in [('A', 0), ('C', 1), ('G', 5), ('L', 9), ('W', 18), ('Y', 19)] {
         assert_eq!(aa_index(c), Some(idx));
     }
     assert_eq!(aa_index('X'), None);

@@ -17,7 +17,7 @@
 //!   * CB–CB < 2.4 Å : severe clash (impossible for any non-Gly residues).
 //!   * CB–CB < 2.8 Å : likely clash.
 //!   * CB–CB < 3.2 Å : marginal — often tolerated by small side chains
-//!                     (Ala-Gly, Ser-Ala) but worth flagging.
+//!     (Ala-Gly, Ser-Ala) but worth flagging.
 
 use serde::Serialize;
 
@@ -46,11 +46,7 @@ const MIN_SEQ_SEPARATION: usize = 2;
 /// Cell size for spatial grid; equals the look-up radius.
 const CELL_SIZE: f32 = CB_CLASH_LIMIT + 0.5;
 
-pub fn compute_cb_clashes(
-    protein: &Protein,
-    mask: &[u8],
-    cfg: &GeometryConfig,
-) -> CbClashReport {
+pub fn compute_cb_clashes(protein: &Protein, mask: &[u8], cfg: &GeometryConfig) -> CbClashReport {
     let n = protein.n_res;
     if n < 3 || protein.cb_x.len() != n {
         return CbClashReport::default();
@@ -64,7 +60,11 @@ pub fn compute_cb_clashes(
         |i| mask.get(i).copied().unwrap_or(1) == 0,
         CELL_SIZE,
     );
-    let chains: Vec<u8> = cells.idx.iter().map(|&j| protein.chain_id[j as usize]).collect();
+    let chains: Vec<u8> = cells
+        .idx
+        .iter()
+        .map(|&j| protein.chain_id[j as usize])
+        .collect();
 
     let cb_limit2 = CB_CLASH_LIMIT * CB_CLASH_LIMIT;
     let severe2 = CB_SEVERE_LIMIT * CB_SEVERE_LIMIT;

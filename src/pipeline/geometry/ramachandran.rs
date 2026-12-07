@@ -28,6 +28,7 @@
 use serde::Serialize;
 
 use crate::core::Protein;
+use crate::core::geom::dihedral;
 use crate::pipeline::geometry::rama_tables::{Zone, class_for, contour_value, zone_for_value};
 
 #[derive(Debug, Serialize, Clone, Default)]
@@ -133,26 +134,30 @@ pub fn compute_ramachandran(
         }
 
         let phi = dihedral(
-            protein.c_x[i - 1], protein.c_y[i - 1], protein.c_z[i - 1],
-            protein.n_x[i], protein.n_y[i], protein.n_z[i],
-            protein.ca_x[i], protein.ca_y[i], protein.ca_z[i],
-            protein.c_x[i], protein.c_y[i], protein.c_z[i],
+            [protein.c_x[i - 1], protein.c_y[i - 1], protein.c_z[i - 1]],
+            [protein.n_x[i], protein.n_y[i], protein.n_z[i]],
+            [protein.ca_x[i], protein.ca_y[i], protein.ca_z[i]],
+            [protein.c_x[i], protein.c_y[i], protein.c_z[i]],
         );
         let psi = dihedral(
-            protein.n_x[i], protein.n_y[i], protein.n_z[i],
-            protein.ca_x[i], protein.ca_y[i], protein.ca_z[i],
-            protein.c_x[i], protein.c_y[i], protein.c_z[i],
-            protein.n_x[i + 1], protein.n_y[i + 1], protein.n_z[i + 1],
+            [protein.n_x[i], protein.n_y[i], protein.n_z[i]],
+            [protein.ca_x[i], protein.ca_y[i], protein.ca_z[i]],
+            [protein.c_x[i], protein.c_y[i], protein.c_z[i]],
+            [protein.n_x[i + 1], protein.n_y[i + 1], protein.n_z[i + 1]],
         );
 
         if let (Some(phi), Some(psi)) = (phi, psi) {
             total += 1;
             // ω of the peptide *entering* residue i decides cis/trans Pro.
             let omega_prev = dihedral(
-                protein.ca_x[i - 1], protein.ca_y[i - 1], protein.ca_z[i - 1],
-                protein.c_x[i - 1], protein.c_y[i - 1], protein.c_z[i - 1],
-                protein.n_x[i], protein.n_y[i], protein.n_z[i],
-                protein.ca_x[i], protein.ca_y[i], protein.ca_z[i],
+                [
+                    protein.ca_x[i - 1],
+                    protein.ca_y[i - 1],
+                    protein.ca_z[i - 1],
+                ],
+                [protein.c_x[i - 1], protein.c_y[i - 1], protein.c_z[i - 1]],
+                [protein.n_x[i], protein.n_y[i], protein.n_z[i]],
+                [protein.ca_x[i], protein.ca_y[i], protein.ca_z[i]],
             );
             let class = class_for(protein.aa[i], Some(protein.aa[i + 1]), omega_prev);
             let value = contour_value(phi, psi, class);
@@ -168,10 +173,14 @@ pub fn compute_ramachandran(
         }
 
         let omega = dihedral(
-            protein.ca_x[i], protein.ca_y[i], protein.ca_z[i],
-            protein.c_x[i], protein.c_y[i], protein.c_z[i],
-            protein.n_x[i + 1], protein.n_y[i + 1], protein.n_z[i + 1],
-            protein.ca_x[i + 1], protein.ca_y[i + 1], protein.ca_z[i + 1],
+            [protein.ca_x[i], protein.ca_y[i], protein.ca_z[i]],
+            [protein.c_x[i], protein.c_y[i], protein.c_z[i]],
+            [protein.n_x[i + 1], protein.n_y[i + 1], protein.n_z[i + 1]],
+            [
+                protein.ca_x[i + 1],
+                protein.ca_y[i + 1],
+                protein.ca_z[i + 1],
+            ],
         );
         if let Some(omega) = omega {
             omega_total += 1;
@@ -188,8 +197,16 @@ pub fn compute_ramachandran(
         }
     }
 
-    let favored_fraction = if total > 0 { favored as f32 / total as f32 } else { 0.0 };
-    let outlier_fraction = if total > 0 { outlier as f32 / total as f32 } else { 0.0 };
+    let favored_fraction = if total > 0 {
+        favored as f32 / total as f32
+    } else {
+        0.0
+    };
+    let outlier_fraction = if total > 0 {
+        outlier as f32 / total as f32
+    } else {
+        0.0
+    };
 
     let mut passes = true;
     let mut reject_reason = None;
@@ -236,14 +253,26 @@ pub fn compute_ramachandran(
 /// `1` = allowed, `2` = outlier. `omega_prev` is the ω of the peptide bond
 /// entering the residue (needed to tell cis- from trans-proline); pass
 /// `None` when unknown.
-pub fn classify_zone_public(phi: f32, psi: f32, aa_i: u8, aa_next: u8, omega_prev: Option<f32>) -> u8 {
+pub fn classify_zone_public(
+    phi: f32,
+    psi: f32,
+    aa_i: u8,
+    aa_next: u8,
+    omega_prev: Option<f32>,
+) -> u8 {
     let class = class_for(aa_i, Some(aa_next), omega_prev);
     zone_for_value(contour_value(phi, psi, class), class).as_code()
 }
 
 /// Contour value for the `per_residue` stage's `rama_score` column: the
 /// MolProbity score (× 0.01), continuous, higher is more typical.
-pub fn rama_score_public(phi: f32, psi: f32, aa_i: u8, aa_next: u8, omega_prev: Option<f32>) -> f32 {
+pub fn rama_score_public(
+    phi: f32,
+    psi: f32,
+    aa_i: u8,
+    aa_next: u8,
+    omega_prev: Option<f32>,
+) -> f32 {
     let class = class_for(aa_i, Some(aa_next), omega_prev);
     contour_value(phi, psi, class)
 }
@@ -264,23 +293,6 @@ fn push_worst(buf: &mut Vec<(f32, usize)>, score: f32, idx: usize) {
         buf[min_i] = (score, idx);
     }
 }
-
-/// Compute a torsion angle in degrees from four points. Returns `None` if
-/// any coordinate is NaN or the two crossing vectors are degenerate.
-/// Twelve-scalar adapter onto the shared, sign-validated
-/// `core::geom::dihedral`.
-#[inline]
-fn dihedral(
-    ax: f32, ay: f32, az: f32,
-    bx: f32, by: f32, bz: f32,
-    cx: f32, cy: f32, cz: f32,
-    dx: f32, dy: f32, dz: f32,
-) -> Option<f32> {
-    crate::core::geom::dihedral([ax, ay, az], [bx, by, bz], [cx, cy, cz], [dx, dy, dz])
-}
-
-
-
 
 #[cfg(test)]
 #[path = "ramachandran_tests.rs"]

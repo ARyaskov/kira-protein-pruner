@@ -69,13 +69,8 @@ pub fn compute_radius_of_gyration(
     let rg_sum = sum_sq_centered(&xs, &ys, &zs, mean_x, mean_y, mean_z);
     let rg = (rg_sum / indices.len() as f32).sqrt();
 
-    let gyration = crate::core::compute_gyration(
-        protein,
-        mask,
-        cfg.rg_a,
-        cfg.rg_b,
-        cfg.rg_min_chain_residues,
-    );
+    let gyration =
+        crate::core::compute_gyration(protein, mask, cfg.rg_a, cfg.rg_b, cfg.rg_min_chain_residues);
     // Gate on the least compact chain. When no chain is long enough for the
     // law to mean anything, fall back to the whole-structure value so short
     // designs are still checked.
@@ -169,8 +164,8 @@ fn sum_sq_centered(xs: &[f32], ys: &[f32], zs: &[f32], mx: f32, my: f32, mz: f32
 unsafe fn sum_vec_avx2(values: &[f32]) -> f32 {
     use std::arch::x86_64::*;
     let mut sum = _mm256_setzero_ps();
-    let mut chunks = values.chunks_exact(8);
-    for chunk in &mut chunks {
+    let (chunks, remainder) = values.as_chunks::<8>();
+    for chunk in chunks {
         // SAFETY: `chunk` holds exactly eight contiguous f32 values.
         let v = unsafe { _mm256_loadu_ps(chunk.as_ptr()) };
         sum = _mm256_add_ps(sum, v);
@@ -179,7 +174,7 @@ unsafe fn sum_vec_avx2(values: &[f32]) -> f32 {
     // SAFETY: `buf` has room for the eight lanes.
     unsafe { _mm256_storeu_ps(buf.as_mut_ptr(), sum) };
     let mut total = buf.iter().sum::<f32>();
-    for &v in chunks.remainder() {
+    for &v in remainder {
         total += v;
     }
     total
@@ -190,8 +185,8 @@ unsafe fn sum_vec_avx2(values: &[f32]) -> f32 {
 unsafe fn sum_vec_neon(values: &[f32]) -> f32 {
     use std::arch::aarch64::*;
     let mut sum = vdupq_n_f32(0.0);
-    let mut chunks = values.chunks_exact(4);
-    for chunk in &mut chunks {
+    let (chunks, remainder) = values.as_chunks::<4>();
+    for chunk in chunks {
         // SAFETY: `chunk` holds exactly four contiguous f32 values.
         let v = unsafe { vld1q_f32(chunk.as_ptr()) };
         sum = vaddq_f32(sum, v);
@@ -200,7 +195,7 @@ unsafe fn sum_vec_neon(values: &[f32]) -> f32 {
     // SAFETY: `buf` has room for the four lanes.
     unsafe { vst1q_f32(buf.as_mut_ptr(), sum) };
     let mut total = buf.iter().sum::<f32>();
-    for &v in chunks.remainder() {
+    for &v in remainder {
         total += v;
     }
     total

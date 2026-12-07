@@ -88,9 +88,11 @@ pub fn compute_steric_clashes(
         // loop to ever run, and its setup cost was measurable.
         let sorted = sort_atoms(&atoms, horizon);
         for atom in &atoms {
-            sorted.cells.for_each_neighbor_range(atom.x, atom.y, atom.z, |range| {
-                scan_range(&sorted, range, *atom, horizon2, cfg, &mut state);
-            });
+            sorted
+                .cells
+                .for_each_neighbor_range(atom.x, atom.y, atom.z, |range| {
+                    scan_range(&sorted, range, *atom, horizon2, cfg, &mut state);
+                });
         }
     }
 
@@ -137,9 +139,21 @@ fn sort_atoms(atoms: &[Atom], cell: f32) -> SortedAtoms {
     let ys: Vec<f32> = atoms.iter().map(|a| a.y).collect();
     let zs: Vec<f32> = atoms.iter().map(|a| a.z).collect();
     let cells = CellList::build(&xs, &ys, &zs, |_| true, cell);
-    let res_idx = cells.idx.iter().map(|&k| atoms[k as usize].res_idx as u32).collect();
-    let chain = cells.idx.iter().map(|&k| atoms[k as usize].chain_id as u32).collect();
-    let element = cells.idx.iter().map(|&k| atoms[k as usize].element).collect();
+    let res_idx = cells
+        .idx
+        .iter()
+        .map(|&k| atoms[k as usize].res_idx as u32)
+        .collect();
+    let chain = cells
+        .idx
+        .iter()
+        .map(|&k| atoms[k as usize].chain_id as u32)
+        .collect();
+    let element = cells
+        .idx
+        .iter()
+        .map(|&k| atoms[k as usize].element)
+        .collect();
     SortedAtoms {
         cells,
         res_idx,
@@ -271,7 +285,14 @@ fn insert_worst_pair(kept: &mut Vec<WorstPair>, candidate: WorstPair) {
 
 /// Exact test for one candidate that passed the distance prefilter.
 #[inline(always)]
-fn test_pair(sorted: &SortedAtoms, p: usize, atom: Atom, dist2: f32, cfg: &GeometryConfig, state: &mut ClashState) {
+fn test_pair(
+    sorted: &SortedAtoms,
+    p: usize,
+    atom: Atom,
+    dist2: f32,
+    cfg: &GeometryConfig,
+    state: &mut ClashState,
+) {
     let other_res = sorted.res_idx[p] as usize;
     let other_chain = sorted.chain[p] as u8;
     let dist = dist2.sqrt();
@@ -324,7 +345,12 @@ fn collect_backbone_atoms(protein: &Protein, mask: &[u8]) -> Vec<Atom> {
                 });
             }
         };
-        push(Element::C, protein.ca_x[i], protein.ca_y[i], protein.ca_z[i]);
+        push(
+            Element::C,
+            protein.ca_x[i],
+            protein.ca_y[i],
+            protein.ca_z[i],
+        );
         push(Element::N, protein.n_x[i], protein.n_y[i], protein.n_z[i]);
         push(Element::C, protein.c_x[i], protein.c_y[i], protein.c_z[i]);
         push(Element::O, protein.o_x[i], protein.o_y[i], protein.o_z[i]);

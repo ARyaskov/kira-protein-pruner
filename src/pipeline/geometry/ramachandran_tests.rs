@@ -15,7 +15,11 @@ fn lysozyme_meets_molprobity_targets() {
     let mask = vec![0u8; protein.n_res];
     let report = compute_ramachandran(&protein, &mask, &RamachandranConfig::default());
 
-    assert!(report.total_evaluated >= 120, "evaluated {}", report.total_evaluated);
+    assert!(
+        report.total_evaluated >= 120,
+        "evaluated {}",
+        report.total_evaluated
+    );
     assert!(
         report.favored_fraction >= 0.97,
         "favored {:.3} ({} of {})",
@@ -46,8 +50,16 @@ fn spike_clears_the_gate_with_few_outliers() {
         report.cis_non_pro_count,
         report.omega_trans_outliers
     );
-    assert!(report.favored_fraction >= 0.90, "favored {:.3}", report.favored_fraction);
-    assert!(report.outlier_fraction < 0.01, "outliers {:.4}", report.outlier_fraction);
+    assert!(
+        report.favored_fraction >= 0.90,
+        "favored {:.3}",
+        report.favored_fraction
+    );
+    assert!(
+        report.outlier_fraction < 0.01,
+        "outliers {:.4}",
+        report.outlier_fraction
+    );
     assert!(report.passes_thresholds, "{:?}", report.reject_reason);
 }
 
@@ -90,18 +102,20 @@ fn per_residue_classifier_matches_the_stage() {
     let mut outliers = 0usize;
     for i in 1..protein.n_res - 1 {
         let phi = dihedral(
-            protein.c_x[i - 1], protein.c_y[i - 1], protein.c_z[i - 1],
-            protein.n_x[i], protein.n_y[i], protein.n_z[i],
-            protein.ca_x[i], protein.ca_y[i], protein.ca_z[i],
-            protein.c_x[i], protein.c_y[i], protein.c_z[i],
+            [protein.c_x[i - 1], protein.c_y[i - 1], protein.c_z[i - 1]],
+            [protein.n_x[i], protein.n_y[i], protein.n_z[i]],
+            [protein.ca_x[i], protein.ca_y[i], protein.ca_z[i]],
+            [protein.c_x[i], protein.c_y[i], protein.c_z[i]],
         );
         let psi = dihedral(
-            protein.n_x[i], protein.n_y[i], protein.n_z[i],
-            protein.ca_x[i], protein.ca_y[i], protein.ca_z[i],
-            protein.c_x[i], protein.c_y[i], protein.c_z[i],
-            protein.n_x[i + 1], protein.n_y[i + 1], protein.n_z[i + 1],
+            [protein.n_x[i], protein.n_y[i], protein.n_z[i]],
+            [protein.ca_x[i], protein.ca_y[i], protein.ca_z[i]],
+            [protein.c_x[i], protein.c_y[i], protein.c_z[i]],
+            [protein.n_x[i + 1], protein.n_y[i + 1], protein.n_z[i + 1]],
         );
-        let (Some(phi), Some(psi)) = (phi, psi) else { continue };
+        let (Some(phi), Some(psi)) = (phi, psi) else {
+            continue;
+        };
         let zone = classify_zone_public(phi, psi, protein.aa[i], protein.aa[i + 1], None);
         if zone == 2 {
             outliers += 1;

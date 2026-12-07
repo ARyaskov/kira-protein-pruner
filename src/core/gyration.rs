@@ -185,7 +185,11 @@ pub fn compute_gyration(
         let residues = indices.len();
         let rg = radius_of_gyration(&protein.ca_x, &protein.ca_y, &protein.ca_z, indices);
         let rg_expected = expected_rg_with(residues, prefactor, exponent);
-        let ratio = if rg_expected > 0.0 { rg / rg_expected } else { f32::NAN };
+        let ratio = if rg_expected > 0.0 {
+            rg / rg_expected
+        } else {
+            f32::NAN
+        };
         report.chains.push(ChainGyration {
             chain: protein.chain_label_of(chain_id),
             residues,

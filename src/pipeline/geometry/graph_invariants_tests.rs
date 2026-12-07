@@ -45,8 +45,8 @@ fn helix_invariants_are_sane() {
 #[test]
 fn disconnected_has_zero_alg_conn() {
     let mut p = helix(15);
-    for i in 7..15 {
-        p.ca_x[i] += 100.0;
+    for x in &mut p.ca_x[7..15] {
+        *x += 100.0;
     }
     p.populate_cb();
     let r = compute(&p, &GraphInvariantsConfig::default());

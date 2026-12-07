@@ -71,11 +71,28 @@ fn bench_cell_list_scans(c: &mut Criterion) {
             });
         });
         g.bench_with_input(BenchmarkId::new("steric_clashes", &label), &(), |b, _| {
-            b.iter(|| black_box(compute_steric_clashes(black_box(&protein), black_box(&mask), &cfg)));
+            b.iter(|| {
+                black_box(compute_steric_clashes(
+                    black_box(&protein),
+                    black_box(&mask),
+                    &cfg,
+                ))
+            });
         });
-        g.bench_with_input(BenchmarkId::new("neighbor_counts_10A", &label), &(), |b, _| {
-            b.iter(|| black_box(ca_neighbor_counts(black_box(&protein), black_box(&mask), 10.0, true)));
-        });
+        g.bench_with_input(
+            BenchmarkId::new("neighbor_counts_10A", &label),
+            &(),
+            |b, _| {
+                b.iter(|| {
+                    black_box(ca_neighbor_counts(
+                        black_box(&protein),
+                        black_box(&mask),
+                        10.0,
+                        true,
+                    ))
+                });
+            },
+        );
     }
     g.finish();
 }

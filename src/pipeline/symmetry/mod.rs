@@ -32,6 +32,12 @@ impl Stage3Symmetry {
     }
 }
 
+impl Default for Stage3Symmetry {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Stage for Stage3Symmetry {
     fn name(&self) -> &'static str {
         "stage3_2_symmetry"

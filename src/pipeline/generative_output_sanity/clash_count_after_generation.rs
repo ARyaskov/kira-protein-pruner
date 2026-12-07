@@ -21,21 +21,21 @@ pub fn compute_clash_count_after_generation(
     geometry: Option<&GeometryReport>,
     cfg: &GenerativeSanityConfig,
 ) -> ClashCountReport {
-    if let Some(geom) = geometry {
-        if let Some(sc) = &geom.steric_clashes {
-            let total = sc.total_clashes;
-            let severe = sc.severe_clashes;
-            let mut reject_code = None;
-            if total > cfg.max_clashes || severe > cfg.max_severe_clashes {
-                reject_code = Some("gen_sanity:too_many_clashes".to_string());
-            }
-            return ClashCountReport {
-                clash_count: total,
-                severe_clash_count: severe,
-                reject_code,
-                recomputed: false,
-            };
+    if let Some(geom) = geometry
+        && let Some(sc) = &geom.steric_clashes
+    {
+        let total = sc.total_clashes;
+        let severe = sc.severe_clashes;
+        let mut reject_code = None;
+        if total > cfg.max_clashes || severe > cfg.max_severe_clashes {
+            reject_code = Some("gen_sanity:too_many_clashes".to_string());
         }
+        return ClashCountReport {
+            clash_count: total,
+            severe_clash_count: severe,
+            reject_code,
+            recomputed: false,
+        };
     }
 
     let geom_cfg = GeometryConfig {

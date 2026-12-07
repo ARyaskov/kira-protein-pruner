@@ -30,11 +30,7 @@ fn two_domains_when_block_diagonal() {
         ..PaeDomainConfig::default()
     };
     let r = compute_pae_domains(&pae, &cfg);
-    assert_eq!(
-        r.domain_count, 2,
-        "expected 2 domains, got {:?}",
-        r.domains
-    );
+    assert_eq!(r.domain_count, 2, "expected 2 domains, got {:?}", r.domains);
 }
 
 #[test]

@@ -246,12 +246,11 @@ fn collect_root_reject_reasons(entry: &crate::core::RunEntry, interface_mode: bo
     if let Some(gen_stage) = entry.stage2_generative.as_ref() {
         raw.extend(gen_stage.sanity.reject_reasons.iter().cloned());
     }
-    if interface_mode {
-        if let Some(interface) = entry.stage3_0.as_ref() {
-            if let Some(filters) = interface.interface_filters.as_ref() {
-                raw.extend(filters.reject_reasons.iter().cloned());
-            }
-        }
+    if interface_mode
+        && let Some(interface) = entry.stage3_0.as_ref()
+        && let Some(filters) = interface.interface_filters.as_ref()
+    {
+        raw.extend(filters.reject_reasons.iter().cloned());
     }
 
     let mut best: HashMap<&'static str, (u8, String)> = HashMap::new();

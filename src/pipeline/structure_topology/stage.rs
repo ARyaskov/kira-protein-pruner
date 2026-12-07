@@ -56,10 +56,10 @@ impl Stage for Stage2StructureTopology {
             entry.stage2_topology_sanity = Some(Stage2StructureTopologyStats { topology: topo });
             if !passes {
                 entry.reject = true;
-                if entry.reject_reason.is_none() {
-                    if let Some(r) = first_reason {
-                        entry.reject_reason = Some(r);
-                    }
+                if entry.reject_reason.is_none()
+                    && let Some(r) = first_reason
+                {
+                    entry.reject_reason = Some(r);
                 }
             }
         }

@@ -23,6 +23,12 @@ impl Stage2Stability {
     }
 }
 
+impl Default for Stage2Stability {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Stage for Stage2Stability {
     fn name(&self) -> &'static str {
         "stage2_3_stability"

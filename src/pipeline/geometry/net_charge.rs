@@ -8,7 +8,7 @@
 //! Counts:
 //!   * R, K           — +1 each (Arg, Lys)
 //!   * H              — +`HIS_CHARGE` each (Henderson–Hasselbalch with
-//!                      pKa 6.0 at pH 7 gives 0.09; 0.1 is used)
+//!     pKa 6.0 at pH 7 gives 0.09; 0.1 is used)
 //!   * D, E           — −1 each (Asp, Glu)
 //!
 //! `net_charge` is the sum rounded to the nearest integer; `net_charge_ph7`
@@ -77,8 +77,8 @@ pub fn compute_net_charge(
     let mut neg = 0usize;
     let mut his = 0usize;
     let mut counted = 0usize;
-    for i in 0..n {
-        if mask.get(i).copied().unwrap_or(1) != 0 {
+    for (i, &masked) in mask.iter().take(n).enumerate() {
+        if masked != 0 {
             continue;
         }
         counted += 1;

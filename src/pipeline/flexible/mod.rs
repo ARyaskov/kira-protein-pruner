@@ -165,8 +165,7 @@ pub(crate) fn compute_flexible_stats_with_graph(
             FlexibleClass::Hinge
         } else if (5..=20).contains(&seg.length)
             && seg.connects_structured
-            && contact_density >= 0.10
-            && contact_density <= 0.60
+            && (0.10..=0.60).contains(&contact_density)
         {
             FlexibleClass::LinkerLike
         } else if seg.length > 15 {

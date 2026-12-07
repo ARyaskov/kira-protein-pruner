@@ -1,4 +1,3 @@
-
 use serde::Serialize;
 
 use crate::core::Protein;
@@ -39,12 +38,8 @@ pub fn compute_buried_polar_interface_from_ctx(
 
     // Buried means at least BURIED_NEIGHBOR_MIN same-chain CA atoms within
     // BURIED_NEIGHBOR_DIST, counted once for every residue on the cell list.
-    let neighbor_counts = crate::core::neighbors::ca_neighbor_counts(
-        protein,
-        mask,
-        BURIED_NEIGHBOR_DIST,
-        true,
-    );
+    let neighbor_counts =
+        crate::core::neighbors::ca_neighbor_counts(protein, mask, BURIED_NEIGHBOR_DIST, true);
     let mut unsatisfied = 0usize;
     for (i, &count) in neighbor_counts.iter().enumerate() {
         if !ctx.interface_mask[i] || (count as usize) < BURIED_NEIGHBOR_MIN {
@@ -78,7 +73,8 @@ pub fn compute_buried_polar_interface(
     mask: &[u8],
     cfg: &InterfaceConfig,
 ) -> BuriedPolarInterfaceReport {
-    let ctx = crate::pipeline::interface::InterfaceContext::build(protein, mask, cfg.contact_cutoff);
+    let ctx =
+        crate::pipeline::interface::InterfaceContext::build(protein, mask, cfg.contact_cutoff);
     compute_buried_polar_interface_from_ctx(protein, mask, cfg, &ctx)
 }
 

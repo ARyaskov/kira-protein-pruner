@@ -1,8 +1,8 @@
 use serde::Serialize;
 
 use crate::core::Protein;
-use crate::pipeline::generative_output_sanity::GenerativeSanityConfig;
 use crate::core::cell_list::CellList;
+use crate::pipeline::generative_output_sanity::GenerativeSanityConfig;
 
 const SURFACE_NEIGHBOR_DIST: f32 = 10.0;
 const PATCH_DIST: f32 = 8.0;
@@ -45,7 +45,13 @@ pub fn compute_surface_hydrophobicity_patches(
     let surface_total = surface_indices.len().max(1);
     let hydrophobic_fraction = hydrophobic_surface as f32 / surface_total as f32;
 
-    let grid = CellList::build(&protein.ca_x, &protein.ca_y, &protein.ca_z, |i| surface[i], PATCH_DIST);
+    let grid = CellList::build(
+        &protein.ca_x,
+        &protein.ca_y,
+        &protein.ca_z,
+        |i| surface[i],
+        PATCH_DIST,
+    );
     let patch_dist2 = PATCH_DIST * PATCH_DIST;
     let mut visited = vec![false; n];
     let mut largest = 0usize;
@@ -61,16 +67,21 @@ pub fn compute_surface_hydrophobicity_patches(
                 continue;
             }
             count += 1;
-            grid.for_each_candidate(protein.ca_x[node], protein.ca_y[node], protein.ca_z[node], |p, d2| {
-                let nbr = grid.idx[p] as usize;
-                if nbr == node || d2 > patch_dist2 {
-                    return;
-                }
-                if !visited[nbr] && surface[nbr] && is_hydrophobic(protein.aa[nbr]) {
-                    visited[nbr] = true;
-                    stack.push(nbr);
-                }
-            });
+            grid.for_each_candidate(
+                protein.ca_x[node],
+                protein.ca_y[node],
+                protein.ca_z[node],
+                |p, d2| {
+                    let nbr = grid.idx[p] as usize;
+                    if nbr == node || d2 > patch_dist2 {
+                        return;
+                    }
+                    if !visited[nbr] && surface[nbr] && is_hydrophobic(protein.aa[nbr]) {
+                        visited[nbr] = true;
+                        stack.push(nbr);
+                    }
+                },
+            );
         }
         if count > largest {
             largest = count;

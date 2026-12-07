@@ -86,7 +86,11 @@ fn virtual_cb_matches_deposited_cb_atoms() {
     for &(i, d_real) in &pairs {
         let ca = [protein.ca_x[i], protein.ca_y[i], protein.ca_z[i]];
         let cb = [protein.cb_x[i], protein.cb_y[i], protein.cb_z[i]];
-        assert!(cb[0].is_finite(), "virtual CB missing at {}", protein.residue_label(i));
+        assert!(
+            cb[0].is_finite(),
+            "virtual CB missing at {}",
+            protein.residue_label(i)
+        );
         let d_virtual = sub(cb, ca);
         let err = norm(sub(d_virtual, d_real));
         worst = worst.max(err);
@@ -100,7 +104,10 @@ fn virtual_cb_matches_deposited_cb_atoms() {
     let n = pairs.len() as f64;
     let rmsd = (sum_sq / n).sqrt();
     let mean_angle = angle_sum / n;
-    assert!(rmsd < 0.25, "virtual CB RMSD {rmsd:.3} Å (worst {worst:.3})");
+    assert!(
+        rmsd < 0.25,
+        "virtual CB RMSD {rmsd:.3} Å (worst {worst:.3})"
+    );
     assert!(
         (108.0..113.0).contains(&mean_angle),
         "mean N–CA–CB {mean_angle:.1}°, expected ≈ 110.5°"
@@ -145,5 +152,8 @@ fn virtual_cb_has_l_chirality() {
     let l_rmsd = (l_sq / n).sqrt();
     let d_rmsd = (d_sq / n).sqrt();
     assert!(l_rmsd < 0.25, "L construction RMSD {l_rmsd:.3}");
-    assert!(d_rmsd > 1.5, "D construction RMSD {d_rmsd:.3} should be far off");
+    assert!(
+        d_rmsd > 1.5,
+        "D construction RMSD {d_rmsd:.3} should be far off"
+    );
 }

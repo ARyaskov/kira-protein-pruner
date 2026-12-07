@@ -100,7 +100,11 @@ mod tests {
         {
             assert_eq!(aa_index(name), Some(i as u8), "{name}");
             assert_eq!(three_letter(i as u8), *name);
-            assert_eq!(aa_index(&name.to_lowercase()), Some(i as u8), "{name} lower case");
+            assert_eq!(
+                aa_index(&name.to_lowercase()),
+                Some(i as u8),
+                "{name} lower case"
+            );
         }
     }
 
@@ -132,7 +136,9 @@ mod tests {
 
     #[test]
     fn water_ions_ligands_and_nucleotides_are_not_amino_acids() {
-        for name in ["HOH", "NAG", "SO4", "ZN", "HEM", "ATP", "DA", "DG", "A", "G", "", "X"] {
+        for name in [
+            "HOH", "NAG", "SO4", "ZN", "HEM", "ATP", "DA", "DG", "A", "G", "", "X",
+        ] {
             assert_eq!(aa_index(name), None, "{name}");
         }
     }

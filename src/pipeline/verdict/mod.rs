@@ -28,6 +28,12 @@ impl Stage4Verdict {
     }
 }
 
+impl Default for Stage4Verdict {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Stage for Stage4Verdict {
     fn name(&self) -> &'static str {
         "stage4_0_verdicts"
@@ -36,8 +42,7 @@ impl Stage for Stage4Verdict {
     fn run(&self, _inputs: &[PathBuf], batch: &mut Batch, report: &mut RunReport) -> Result<()> {
         batch.check_entries(report)?;
 
-        for idx in 0..batch.len() {
-            let entry = &mut report.entries[idx];
+        for entry in &mut report.entries {
             let stats = match (
                 entry.stage2_5.clone(),
                 entry.stage2_3.clone(),

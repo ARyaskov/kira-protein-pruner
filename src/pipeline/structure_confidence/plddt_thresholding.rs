@@ -57,11 +57,11 @@ pub fn compute_plddt_thresholding(
     let mut core_vals = Vec::new();
     let core_counts =
         crate::core::neighbors::ca_neighbor_counts(protein, mask, CORE_NEIGHBOR_DIST, true);
-    for i in 0..protein.n_res {
+    for (i, &neighbors) in core_counts.iter().enumerate() {
         if mask.get(i).copied().unwrap_or(1) != 0 {
             continue;
         }
-        if core_counts[i] < CORE_NEIGHBOR_MIN as u32 {
+        if neighbors < CORE_NEIGHBOR_MIN as u32 {
             continue;
         }
         let v = plddt.get(i).copied().unwrap_or(f32::NAN);
@@ -99,7 +99,7 @@ pub fn compute_plddt_thresholding(
     }
 }
 
-fn percentile(values: &mut Vec<f32>, q: f32) -> f32 {
+fn percentile(values: &mut [f32], q: f32) -> f32 {
     if values.is_empty() {
         return 0.0;
     }
@@ -143,8 +143,8 @@ unsafe fn sum_and_low_count_avx2(values: &[f32], threshold: f32) -> (f32, usize)
     let mut sum = _mm256_setzero_ps();
     let thr = _mm256_set1_ps(threshold);
     let mut low = 0usize;
-    let mut chunks = values.chunks_exact(8);
-    for chunk in &mut chunks {
+    let (chunks, remainder) = values.as_chunks::<8>();
+    for chunk in chunks {
         // SAFETY: `chunk` holds exactly eight contiguous f32 values.
         let v = unsafe { _mm256_loadu_ps(chunk.as_ptr()) };
         sum = _mm256_add_ps(sum, v);
@@ -155,7 +155,7 @@ unsafe fn sum_and_low_count_avx2(values: &[f32], threshold: f32) -> (f32, usize)
     // SAFETY: `buf` has room for the eight lanes.
     unsafe { _mm256_storeu_ps(buf.as_mut_ptr(), sum) };
     let mut total = buf.iter().sum::<f32>();
-    for &v in chunks.remainder() {
+    for &v in remainder {
         total += v;
         if v < threshold {
             low += 1;
@@ -171,8 +171,8 @@ unsafe fn sum_and_low_count_neon(values: &[f32], threshold: f32) -> (f32, usize)
     let mut sum = vdupq_n_f32(0.0);
     let thr = vdupq_n_f32(threshold);
     let mut low = 0usize;
-    let mut chunks = values.chunks_exact(4);
-    for chunk in &mut chunks {
+    let (chunks, remainder) = values.as_chunks::<4>();
+    for chunk in chunks {
         // SAFETY: `chunk` holds exactly four contiguous f32 values.
         let v = unsafe { vld1q_f32(chunk.as_ptr()) };
         sum = vaddq_f32(sum, v);
@@ -186,7 +186,7 @@ unsafe fn sum_and_low_count_neon(values: &[f32], threshold: f32) -> (f32, usize)
     // SAFETY: `buf` has room for the four lanes.
     unsafe { vst1q_f32(buf.as_mut_ptr(), sum) };
     let mut total = buf.iter().sum::<f32>();
-    for &v in chunks.remainder() {
+    for &v in remainder {
         total += v;
         if v < threshold {
             low += 1;

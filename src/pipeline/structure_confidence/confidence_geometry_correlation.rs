@@ -51,12 +51,11 @@ pub fn compute_confidence_geometry_correlation(
     let counts =
         crate::core::neighbors::ca_neighbor_counts(protein, mask, ANOMALY_NEIGHBOR_DIST, true);
 
-    for i in 0..protein.n_res {
+    for (i, &neighbors) in counts.iter().enumerate() {
         if mask.get(i).copied().unwrap_or(1) != 0 {
             continue;
         }
-        let neighbors = counts[i] as usize;
-        if neighbors < ANOMALY_NEIGHBOR_MIN {
+        if (neighbors as usize) < ANOMALY_NEIGHBOR_MIN {
             anomalies_total += 1;
             let v = plddt.get(i).copied().unwrap_or(f32::NAN);
             if v.is_finite() {
@@ -78,13 +77,9 @@ pub fn compute_confidence_geometry_correlation(
         )
     };
 
-
     let mut passes = true;
     let mut reject_code = None;
-    if cfg.enable_correlation_gate
-        && anomalies_total > 0
-        && agreement < cfg.corr_min
-    {
+    if cfg.enable_correlation_gate && anomalies_total > 0 && agreement < cfg.corr_min {
         passes = false;
         reject_code = Some("confidence_geometry:overconfident_in_anomalies".to_string());
     }
@@ -100,4 +95,3 @@ pub fn compute_confidence_geometry_correlation(
         reject_code,
     }
 }
-

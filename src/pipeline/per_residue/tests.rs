@@ -34,7 +34,11 @@ fn extended_chain_has_zero_long_range_degree() {
     let p = alanine(20);
     let rows = compute("test", &p);
     for r in &rows {
-        assert_eq!(r.degree_8a, 0, "residue {} degree={}", r.residue_index, r.degree_8a);
+        assert_eq!(
+            r.degree_8a, 0,
+            "residue {} degree={}",
+            r.residue_index, r.degree_8a
+        );
     }
 }
 

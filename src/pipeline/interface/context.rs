@@ -7,14 +7,14 @@
 //!
 //! The context exposes:
 //!   * `interface_mask`     — `Vec<bool>` of length `n_res`, true for
-//!                            residues with at least one cross-chain contact.
+//!     residues with at least one cross-chain contact.
 //!   * `pairs`              — flat list of `(i, j, dist2)` cross-chain pairs
-//!                            with `i < j`. Ordered by `i`.
+//!     with `i < j`. Ordered by `i`.
 //!   * `per_residue_contacts` — `Vec<u32>` count of cross-chain contacts
-//!                              per residue.
+//!     per residue.
 //!   * `cross_chain_min_dist` — `Vec<f32>` per interface residue, the
-//!                              squared distance to the closest cross-chain
-//!                              partner (used by shape complementarity).
+//!     squared distance to the closest cross-chain
+//!     partner (used by shape complementarity).
 //!
 //! Build cost: one cell list, one half-shell sweep over it.
 
@@ -93,7 +93,11 @@ impl InterfaceContext {
             |i| mask[i] == 0,
             cutoff.max(0.1),
         );
-        let chains: Vec<u8> = cells.idx.iter().map(|&j| protein.chain_id[j as usize]).collect();
+        let chains: Vec<u8> = cells
+            .idx
+            .iter()
+            .map(|&j| protein.chain_id[j as usize])
+            .collect();
         cells.for_each_forward_range(|p, range| {
             let (ax, ay, az) = (cells.xs[p], cells.ys[p], cells.zs[p]);
             let chain_p = chains[p];

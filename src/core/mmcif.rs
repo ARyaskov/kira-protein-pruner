@@ -321,29 +321,12 @@ fn parse_mmcif_bytes(bytes: &[u8], source: ConfidenceSource) -> Result<(Protein,
     let mut cols: Vec<&str> = Vec::new();
     let mut row_tokens: Vec<&str> = Vec::new();
 
-    let mut col_group = None;
-    let mut col_atom = None;
-    let mut col_comp = None;
-    let mut col_chain = None;
-    let mut col_seq = None;
-    let mut col_x = None;
-    let mut col_y = None;
-    let mut col_z = None;
-    let mut col_alt = None;
-    let mut col_model = None;
-    let mut col_b = None;
-    let mut col_occupancy = None;
-    let mut col_auth_seq = None;
-    let mut col_auth_chain = None;
-    let mut col_ins = None;
-
-    let mut chain_map: HashMap<String, u8> = HashMap::new();
-    let mut chain_labels: Vec<String> = Vec::new();
-    let mut label_chains: Vec<String> = Vec::new();
-    let mut chain_order: Vec<u8> = Vec::new();
-    let mut residues: HashMap<u8, BTreeMap<i32, ResidueAccum>> = HashMap::new();
-    let mut stats = ParseStats {
-        reader: Some(StructureReader::MmcifAtomSite),
+    let mut columns = None;
+    let mut data = AtomSiteData {
+        stats: ParseStats {
+            reader: Some(StructureReader::MmcifAtomSite),
+            ..Default::default()
+        },
         ..Default::default()
     };
 
@@ -387,23 +370,7 @@ fn parse_mmcif_bytes(bytes: &[u8], source: ConfidenceSource) -> Result<(Protein,
             } else {
                 collecting_cols = false;
                 if loop_is_atom_site {
-                    let (group, atom, comp, chain, seq, x, y, z, alt, model, b, occupancy, auth) =
-                        map_atom_site_columns(&cols)?;
-                    col_auth_seq = auth.seq;
-                    col_auth_chain = auth.chain;
-                    col_ins = auth.ins;
-                    col_group = Some(group);
-                    col_atom = Some(atom);
-                    col_comp = Some(comp);
-                    col_chain = Some(chain);
-                    col_seq = Some(seq);
-                    col_x = Some(x);
-                    col_y = Some(y);
-                    col_z = Some(z);
-                    col_alt = alt;
-                    col_model = model;
-                    col_b = b;
-                    col_occupancy = occupancy;
+                    columns = Some(map_atom_site_columns(&cols)?);
                 }
             }
         }
@@ -421,56 +388,8 @@ fn parse_mmcif_bytes(bytes: &[u8], source: ConfidenceSource) -> Result<(Protein,
                     let row_len = cols.len();
                     while row_tokens.len() >= row_len && row_len > 0 {
                         let row = &row_tokens[..row_len];
-                        let (
-                            col_group,
-                            col_atom,
-                            col_comp,
-                            col_chain,
-                            col_seq,
-                            col_x,
-                            col_y,
-                            col_z,
-                        ) = match (
-                            col_group, col_atom, col_comp, col_chain, col_seq, col_x, col_y, col_z,
-                        ) {
-                            (
-                                Some(group),
-                                Some(atom),
-                                Some(comp),
-                                Some(chain),
-                                Some(seq),
-                                Some(x),
-                                Some(y),
-                                Some(z),
-                            ) => (group, atom, comp, chain, seq, x, y, z),
-                            _ => return Err(anyhow::anyhow!("missing _atom_site columns")),
-                        };
-                        process_atom_site_row(
-                            row,
-                            col_group,
-                            col_atom,
-                            col_comp,
-                            col_chain,
-                            col_seq,
-                            col_x,
-                            col_y,
-                            col_z,
-                            col_alt,
-                            col_model,
-                            col_b,
-                            col_occupancy,
-                            AuthColumns {
-                                seq: col_auth_seq,
-                                chain: col_auth_chain,
-                                ins: col_ins,
-                            },
-                            &mut chain_map,
-                            &mut chain_labels,
-                            &mut label_chains,
-                            &mut chain_order,
-                            &mut residues,
-                            &mut stats,
-                        )?;
+                        let columns = columns.as_ref().context("missing _atom_site columns")?;
+                        process_atom_site_row(row, columns, &mut data)?;
                         row_tokens.drain(..row_len);
                     }
                 }
@@ -488,6 +407,14 @@ fn parse_mmcif_bytes(bytes: &[u8], source: ConfidenceSource) -> Result<(Protein,
         }
     }
 
+    let AtomSiteData {
+        chain_labels,
+        label_chains,
+        chain_order,
+        residues,
+        mut stats,
+        ..
+    } = data;
     if residues.is_empty() {
         return Err(anyhow::anyhow!("mmCIF missing _atom_site loop"));
     }
@@ -584,23 +511,33 @@ fn parse_mmcif_reader<R: BufRead>(
     parse_mmcif_bytes(&buf, source)
 }
 
-fn map_atom_site_columns(
-    cols: &[&str],
-) -> Result<(
-    usize,
-    usize,
-    usize,
-    usize,
-    usize,
-    usize,
-    usize,
-    usize,
-    Option<usize>,
-    Option<usize>,
-    Option<usize>,
-    Option<usize>,
-    AuthColumns,
-)> {
+struct AtomSiteColumns {
+    group: usize,
+    atom: usize,
+    comp: usize,
+    chain: usize,
+    seq: usize,
+    x: usize,
+    y: usize,
+    z: usize,
+    alt: Option<usize>,
+    model: Option<usize>,
+    b: Option<usize>,
+    occupancy: Option<usize>,
+    auth: AuthColumns,
+}
+
+#[derive(Default)]
+struct AtomSiteData {
+    chain_map: HashMap<String, u8>,
+    chain_labels: Vec<String>,
+    label_chains: Vec<String>,
+    chain_order: Vec<u8>,
+    residues: HashMap<u8, BTreeMap<i32, ResidueAccum>>,
+    stats: ParseStats,
+}
+
+fn map_atom_site_columns(cols: &[&str]) -> Result<AtomSiteColumns> {
     let mut group = None;
     let mut atom = None;
     let mut comp = None;
@@ -634,21 +571,21 @@ fn map_atom_site_columns(
             _ => {}
         }
     }
-    Ok((
-        group.ok_or_else(|| anyhow::anyhow!("missing _atom_site.group_PDB"))?,
-        atom.ok_or_else(|| anyhow::anyhow!("missing _atom_site.label_atom_id"))?,
-        comp.ok_or_else(|| anyhow::anyhow!("missing _atom_site.label_comp_id"))?,
-        chain.ok_or_else(|| anyhow::anyhow!("missing _atom_site.label_asym_id"))?,
-        seq.ok_or_else(|| anyhow::anyhow!("missing _atom_site.label_seq_id"))?,
-        x.ok_or_else(|| anyhow::anyhow!("missing _atom_site.Cartn_x"))?,
-        y.ok_or_else(|| anyhow::anyhow!("missing _atom_site.Cartn_y"))?,
-        z.ok_or_else(|| anyhow::anyhow!("missing _atom_site.Cartn_z"))?,
+    Ok(AtomSiteColumns {
+        group: group.ok_or_else(|| anyhow::anyhow!("missing _atom_site.group_PDB"))?,
+        atom: atom.ok_or_else(|| anyhow::anyhow!("missing _atom_site.label_atom_id"))?,
+        comp: comp.ok_or_else(|| anyhow::anyhow!("missing _atom_site.label_comp_id"))?,
+        chain: chain.ok_or_else(|| anyhow::anyhow!("missing _atom_site.label_asym_id"))?,
+        seq: seq.ok_or_else(|| anyhow::anyhow!("missing _atom_site.label_seq_id"))?,
+        x: x.ok_or_else(|| anyhow::anyhow!("missing _atom_site.Cartn_x"))?,
+        y: y.ok_or_else(|| anyhow::anyhow!("missing _atom_site.Cartn_y"))?,
+        z: z.ok_or_else(|| anyhow::anyhow!("missing _atom_site.Cartn_z"))?,
         alt,
         model,
         b,
         occupancy,
         auth,
-    ))
+    })
 }
 
 /// Column indices of the author-numbering items, all optional in the
@@ -662,45 +599,30 @@ struct AuthColumns {
 
 fn process_atom_site_row(
     row: &[&str],
-    col_group: usize,
-    col_atom: usize,
-    col_comp: usize,
-    col_chain: usize,
-    col_seq: usize,
-    col_x: usize,
-    col_y: usize,
-    col_z: usize,
-    col_alt: Option<usize>,
-    col_model: Option<usize>,
-    col_b: Option<usize>,
-    col_occupancy: Option<usize>,
-    auth: AuthColumns,
-    chain_map: &mut HashMap<String, u8>,
-    chain_labels: &mut Vec<String>,
-    label_chains: &mut Vec<String>,
-    chain_order: &mut Vec<u8>,
-    residues: &mut HashMap<u8, BTreeMap<i32, ResidueAccum>>,
-    stats: &mut ParseStats,
+    columns: &AtomSiteColumns,
+    data: &mut AtomSiteData,
 ) -> Result<()> {
-    let group = row.get(col_group).copied().unwrap_or("");
+    let group = row.get(columns.group).copied().unwrap_or("");
     let is_hetatm = group == "HETATM";
     if group != "ATOM" && !is_hetatm {
         return Ok(());
     }
-    let model = col_model
+    let model = columns
+        .model
         .and_then(|idx| row.get(idx))
         .and_then(|value| value.parse::<i32>().ok())
         .unwrap_or(1);
-    if *stats.model.get_or_insert(model) != model {
+    if *data.stats.model.get_or_insert(model) != model {
         return Ok(());
     }
-    let alt_byte = col_alt
+    let alt_byte = columns
+        .alt
         .and_then(|idx| row.get(idx))
         .filter(|value| **value != "." && **value != "?")
         .and_then(|value| value.bytes().next())
         .unwrap_or(b' ');
 
-    let atom_name = row.get(col_atom).copied().unwrap_or("");
+    let atom_name = row.get(columns.atom).copied().unwrap_or("");
     let atom_kind = match atom_name {
         "N" => BackboneAtom::N,
         "CA" => BackboneAtom::Ca,
@@ -708,18 +630,23 @@ fn process_atom_site_row(
         "O" => BackboneAtom::O,
         _ => return Ok(()),
     };
-    let res_name = row.get(col_comp).copied().unwrap_or("");
+    let res_name = row.get(columns.comp).copied().unwrap_or("");
     // A HETATM row is kept only for an amino-acid component; the numeric
     // `label_seq_id` test below then confirms it sits in the polymer.
     if is_hetatm && !crate::core::residues::is_amino_acid(res_name) {
         return Ok(());
     }
-    let chain_label = row.get(col_chain).copied().unwrap_or("");
-    let seq_id = row.get(col_seq).copied().unwrap_or("").parse::<i32>().ok();
+    let chain_label = row.get(columns.chain).copied().unwrap_or("");
+    let seq_id = row
+        .get(columns.seq)
+        .copied()
+        .unwrap_or("")
+        .parse::<i32>()
+        .ok();
     let (x, y, z) = match (
-        row.get(col_x).copied().unwrap_or("").parse::<f32>(),
-        row.get(col_y).copied().unwrap_or("").parse::<f32>(),
-        row.get(col_z).copied().unwrap_or("").parse::<f32>(),
+        row.get(columns.x).copied().unwrap_or("").parse::<f32>(),
+        row.get(columns.y).copied().unwrap_or("").parse::<f32>(),
+        row.get(columns.z).copied().unwrap_or("").parse::<f32>(),
     ) {
         (Ok(x), Ok(y), Ok(z)) => (x, y, z),
         _ => return Ok(()),
@@ -728,11 +655,13 @@ fn process_atom_site_row(
         Some(value) => value,
         None => return Ok(()),
     };
-    let auth_seq = auth
+    let auth_seq = columns
+        .auth
         .seq
         .and_then(|idx| row.get(idx))
         .and_then(|value| value.parse::<i32>().ok());
-    let insertion = auth
+    let insertion = columns
+        .auth
         .ins
         .and_then(|idx| row.get(idx))
         .filter(|value| **value != "." && **value != "?")
@@ -745,38 +674,38 @@ fn process_atom_site_row(
         insertion,
         atom_name,
     )?;
-    let b = col_b
+    let b = columns
+        .b
         .and_then(|idx| row.get(idx).copied())
         .and_then(|v| v.parse::<f32>().ok())
         .unwrap_or(f32::NAN);
 
-    let chain_id = if let Some(&chain_id) = chain_map.get(chain_label) {
+    let chain_id = if let Some(&chain_id) = data.chain_map.get(chain_label) {
         chain_id
     } else {
-        let count = chain_map.len();
+        let count = data.chain_map.len();
         if count >= 256 {
             return Err(anyhow::anyhow!(
                 "mmCIF contains more than 256 distinct chains; raise Protein::chain_id width to u16"
             ));
         }
         let chain_id = count as u8;
-        chain_map.insert(chain_label.to_string(), chain_id);
-        chain_order.push(chain_id);
+        data.chain_map.insert(chain_label.to_string(), chain_id);
+        data.chain_order.push(chain_id);
         // Author chain label, falling back to label_asym_id.
-        let auth_chain = auth
+        let auth_chain = columns
+            .auth
             .chain
             .and_then(|idx| row.get(idx).copied())
             .filter(|v| *v != "." && *v != "?")
             .unwrap_or(chain_label);
-        chain_labels.push(auth_chain.to_string());
-        label_chains.push(chain_label.to_owned());
+        data.chain_labels.push(auth_chain.to_string());
+        data.label_chains.push(chain_label.to_owned());
         chain_id
     };
 
-    let chain_entry = residues.entry(chain_id).or_insert_with(BTreeMap::new);
-    let entry = chain_entry
-        .entry(seq_id)
-        .or_insert_with(ResidueAccum::default);
+    let chain_entry = data.residues.entry(chain_id).or_default();
+    let entry = chain_entry.entry(seq_id).or_default();
     if is_hetatm {
         entry.hetatm = true;
     }
@@ -785,7 +714,8 @@ fn process_atom_site_row(
         entry.auth_seq = auth_seq;
         entry.ins_code = insertion.unwrap_or(b' ');
     }
-    let occupancy = col_occupancy
+    let occupancy = columns
+        .occupancy
         .and_then(|idx| row.get(idx))
         .and_then(|value| value.parse::<f32>().ok())
         .filter(|value| value.is_finite())

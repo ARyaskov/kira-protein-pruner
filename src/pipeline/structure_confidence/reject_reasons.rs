@@ -15,57 +15,52 @@ pub fn derive_reject_reasons(
     let mut codes = Vec::new();
     let mut summary = None;
 
-    if let Some(plddt_report) = report.plddt.as_ref() {
-        if let Some(code) = plddt_report.reject_code.as_deref() {
-            match code {
-                "confidence:core_low" => {
-                    codes.push("reject:unstable_core".to_string());
-                    summary = Some("Low-confidence core residues (unstable core).".to_string());
-                }
-                "confidence:mean_low" => {
-                    codes.push("reject:global_low_confidence".to_string());
-                    summary = Some("Overall confidence is low.".to_string());
-                }
-                "confidence:too_many_low_regions" => {
-                    if tail_low_confidence(protein, mask, plddt) {
-                        codes.push("reject:flexible_tail".to_string());
-                        summary =
-                            Some("Low-confidence signal concentrated at termini.".to_string());
-                    } else {
-                        codes.push("reject:global_low_confidence".to_string());
-                        summary =
-                            Some("Many low-confidence regions across the structure.".to_string());
-                    }
-                }
-                _ => {}
+    if let Some(plddt_report) = report.plddt.as_ref()
+        && let Some(code) = plddt_report.reject_code.as_deref()
+    {
+        match code {
+            "confidence:core_low" => {
+                codes.push("reject:unstable_core".to_string());
+                summary = Some("Low-confidence core residues (unstable core).".to_string());
             }
-        }
-    }
-
-    if let Some(pae_report) = report.pae.as_ref() {
-        if let Some(code) = pae_report.reject_code.as_deref() {
-            if code == "pae:interface_uncertain" {
-                codes.push("reject:uncertain_interface".to_string());
-                if summary.is_none() {
-                    summary =
-                        Some("Uncertain inter-chain geometry (high interface PAE).".to_string());
-                }
-            } else if code == "pae:global_uncertain" && summary.is_none() {
+            "confidence:mean_low" => {
                 codes.push("reject:global_low_confidence".to_string());
-                summary = Some("Global confidence is low or inconsistent.".to_string());
+                summary = Some("Overall confidence is low.".to_string());
             }
+            "confidence:too_many_low_regions" => {
+                if tail_low_confidence(protein, mask, plddt) {
+                    codes.push("reject:flexible_tail".to_string());
+                    summary = Some("Low-confidence signal concentrated at termini.".to_string());
+                } else {
+                    codes.push("reject:global_low_confidence".to_string());
+                    summary = Some("Many low-confidence regions across the structure.".to_string());
+                }
+            }
+            _ => {}
         }
     }
 
-    if let Some(corr) = report.correlation.as_ref() {
-        if let Some(code) = corr.reject_code.as_deref() {
-            if code == "confidence_geometry:aligned_failures" {
-                codes.push("reject:aligned_failures".to_string());
-                if summary.is_none() {
-                    summary =
-                        Some("Geometry anomalies align with low-confidence regions.".to_string());
-                }
+    if let Some(pae_report) = report.pae.as_ref()
+        && let Some(code) = pae_report.reject_code.as_deref()
+    {
+        if code == "pae:interface_uncertain" {
+            codes.push("reject:uncertain_interface".to_string());
+            if summary.is_none() {
+                summary = Some("Uncertain inter-chain geometry (high interface PAE).".to_string());
             }
+        } else if code == "pae:global_uncertain" && summary.is_none() {
+            codes.push("reject:global_low_confidence".to_string());
+            summary = Some("Global confidence is low or inconsistent.".to_string());
+        }
+    }
+
+    if let Some(corr) = report.correlation.as_ref()
+        && let Some(code) = corr.reject_code.as_deref()
+        && code == "confidence_geometry:aligned_failures"
+    {
+        codes.push("reject:aligned_failures".to_string());
+        if summary.is_none() {
+            summary = Some("Geometry anomalies align with low-confidence regions.".to_string());
         }
     }
 

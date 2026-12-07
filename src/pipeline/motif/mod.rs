@@ -139,8 +139,8 @@ fn is_gly_rich_loop(protein: &crate::core::Protein, start: usize, end: usize) ->
         return false;
     }
     let mut gly = 0usize;
-    for i in start..=end {
-        if protein.aa[i] == 5 {
+    for &aa in &protein.aa[start..=end] {
+        if aa == 5 {
             gly += 1;
         }
     }
@@ -187,8 +187,8 @@ fn has_signal_peptide_like(protein: &crate::core::Protein, labels: &[u8]) -> boo
         if len >= SIGNAL_HELIX_MIN_LEN {
             let start = i - len;
             let mut hydro = 0usize;
-            for idx in start..(start + len) {
-                if is_hydrophobic(protein.aa[idx]) {
+            for &aa in &protein.aa[start..i] {
+                if is_hydrophobic(aa) {
                     hydro += 1;
                 }
             }
@@ -218,8 +218,8 @@ fn has_transmembrane_like(protein: &crate::core::Protein, labels: &[u8]) -> bool
         if len >= TM_HELIX_MIN_LEN {
             let start = i - len;
             let mut hydro = 0usize;
-            for idx in start..(start + len) {
-                if is_hydrophobic(protein.aa[idx]) {
+            for &aa in &protein.aa[start..i] {
+                if is_hydrophobic(aa) {
                     hydro += 1;
                 }
             }

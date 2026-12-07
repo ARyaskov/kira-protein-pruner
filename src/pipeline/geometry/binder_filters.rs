@@ -17,7 +17,6 @@ use serde::Serialize;
 
 use crate::core::Protein;
 
-
 #[derive(Debug, Serialize, Clone, Default)]
 pub struct CysteineLiabilityReport {
     pub total_cys: usize,
@@ -73,8 +72,8 @@ pub fn compute_cysteine_liability(
     }
 
     let mut cys_idx: Vec<usize> = Vec::new();
-    for i in 0..n {
-        if mask.get(i).copied().unwrap_or(1) != 0 {
+    for (i, &masked) in mask.iter().take(n).enumerate() {
+        if masked != 0 {
             continue;
         }
         if protein.aa[i] == 1 {
@@ -144,7 +143,6 @@ pub fn compute_cysteine_liability(
         reject_reason,
     }
 }
-
 
 #[derive(Debug, Serialize, Clone, Default)]
 pub struct TerminalTailReport {
@@ -254,9 +252,7 @@ pub fn compute_terminal_tails(
     let mut passes = true;
     let mut reject_reason = None;
     if cfg.enable {
-        if max_n_tail > cfg.max_terminal_tail_length
-            || max_c_tail > cfg.max_terminal_tail_length
-        {
+        if max_n_tail > cfg.max_terminal_tail_length || max_c_tail > cfg.max_terminal_tail_length {
             passes = false;
             reject_reason = Some("terminal_tail:too_long".to_string());
         } else if max_n_low > cfg.max_low_plddt_run || max_c_low > cfg.max_low_plddt_run {
@@ -279,10 +275,10 @@ fn is_terminal_coil(protein: &Protein, mask: &[u8], labels: Option<&[u8]>, i: us
     if mask.get(i).copied().unwrap_or(1) != 0 {
         return false;
     }
-    if let Some(l) = labels {
-        if l.get(i).copied().unwrap_or(0) != 0 {
-            return false;
-        }
+    if let Some(l) = labels
+        && l.get(i).copied().unwrap_or(0) != 0
+    {
+        return false;
     }
     let _ = protein;
     true
@@ -304,7 +300,6 @@ fn chain_boundaries(protein: &Protein) -> Vec<(usize, usize)> {
     out.push((start, n));
     out
 }
-
 
 #[derive(Debug, Serialize, Clone, Default)]
 pub struct BuriedChargesReport {
@@ -416,7 +411,6 @@ pub fn compute_buried_charges(
         reject_reason,
     }
 }
-
 
 #[derive(Debug, Serialize, Clone, Default)]
 pub struct AggregationStretchReport {
@@ -533,7 +527,6 @@ pub fn compute_aggregation_stretches(
         reject_reason,
     }
 }
-
 
 #[derive(Debug, Serialize, Clone, Default)]
 pub struct TerminalSsReport {
@@ -657,7 +650,6 @@ pub fn compute_terminal_ss(
     }
 }
 
-
 fn count_ca_neighbours(protein: &Protein, mask: &[u8], i: usize, radius: f32) -> usize {
     let r2 = radius * radius;
     let ix = protein.ca_x[i];
@@ -681,7 +673,6 @@ fn count_ca_neighbours(protein: &Protein, mask: &[u8], i: usize, radius: f32) ->
     }
     count
 }
-
 
 #[derive(Debug, Serialize, Clone, Default)]
 pub struct BinderFiltersReport {

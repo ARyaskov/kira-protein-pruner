@@ -13,7 +13,7 @@
 //!   * `mean_jaccard_distance` — 1 − |E ∩ E'| / |E ∪ E'| over edges.
 //!   * `mean_core_set_jaccard` — same on core-residue sets.
 //!   * `hydro_patch_size_drift` — mean absolute difference of largest
-//!      hydrophobic surface component size.
+//!     hydrophobic surface component size.
 //!
 //! A *stable* native protein survives σ ≤ 0.5 Å noise with Jaccard distance
 //! ≤ ~0.05 — most of its contact graph is preserved. A *fragile* design
@@ -108,10 +108,7 @@ pub struct TopoFragilityReport {
 }
 
 /// Run the fragility analysis. Returns a `TopoFragilityReport`.
-pub fn compute_topo_fragility(
-    protein: &Protein,
-    cfg: &TopoFragilityConfig,
-) -> TopoFragilityReport {
+pub fn compute_topo_fragility(protein: &Protein, cfg: &TopoFragilityConfig) -> TopoFragilityReport {
     if !cfg.enable || protein.n_res == 0 {
         return TopoFragilityReport::default();
     }
@@ -319,15 +316,15 @@ fn estimate_alg_conn_inline(adj: &[Vec<u32>], iters: usize) -> f32 {
     for v in 0..n {
         deg[v] = adj[v].len() as f64;
     }
-    if deg.iter().any(|&d| d == 0.0) {
+    if deg.contains(&0.0) {
         return 0.0;
     }
     let inv_sqrt_d: Vec<f64> = deg.iter().map(|d| 1.0 / d.sqrt()).collect();
-    let s = deg.iter().map(|d| d).sum::<f64>().sqrt();
+    let s = deg.iter().sum::<f64>().sqrt();
     let u0: Vec<f64> = deg.iter().map(|d| d.sqrt() / s).collect();
     let mut x = vec![0.0f64; n];
-    for v in 0..n {
-        x[v] = ((v as f64 + 1.0) * 1.7).sin();
+    for (v, value) in x.iter_mut().enumerate() {
+        *value = ((v as f64 + 1.0) * 1.7).sin();
     }
     deflate_local(&mut x, &u0);
     let nx = (x.iter().map(|v| v * v).sum::<f64>()).sqrt();
@@ -403,9 +400,10 @@ fn targeted_edge_removal(
             ((adj[lo].len() + adj[hi].len()) as u32, k)
         })
         .collect();
-    scored.sort_by(|a, b| b.0.cmp(&a.0));
+    scored.sort_by_key(|a| std::cmp::Reverse(a.0));
     let n_remove = ((baseline.len() as f32 * frac).ceil() as usize).max(1);
-    let removed: rustc_hash::FxHashSet<u64> = scored.iter().take(n_remove).map(|(_, k)| *k).collect();
+    let removed: rustc_hash::FxHashSet<u64> =
+        scored.iter().take(n_remove).map(|(_, k)| *k).collect();
     let mut remaining = baseline.clone();
     for k in &removed {
         remaining.remove(k);
@@ -483,7 +481,6 @@ fn targeted_edge_removal(
     (alg_ratio, lcc_ratio)
 }
 
-
 /// Encode an undirected edge (i, j) with i < j into a single u64 (assumes
 /// residue index fits in 32 bits, which is always true for our domain).
 #[inline]
@@ -506,18 +503,24 @@ struct ReplicaOutcome {
 /// Intra-chain CA–CA contacts within `cutoff` (inclusive) and more than
 /// `seq_gate` apart in sequence, as packed `(lo, hi)` keys. Half-shell walk
 /// over the cell list: each pair is tested once.
-fn contact_edges(
-    protein: &Protein,
-    cutoff: f32,
-    seq_gate: usize,
-) -> rustc_hash::FxHashSet<u64> {
+fn contact_edges(protein: &Protein, cutoff: f32, seq_gate: usize) -> rustc_hash::FxHashSet<u64> {
     let mut out: rustc_hash::FxHashSet<u64> = rustc_hash::FxHashSet::default();
     if cutoff.is_nan() || cutoff <= 0.0 {
         return out;
     }
     let r2 = cutoff * cutoff;
-    let cells = CellList::build(&protein.ca_x, &protein.ca_y, &protein.ca_z, |_| true, cutoff);
-    let chains: Vec<u8> = cells.idx.iter().map(|&i| protein.chain_id[i as usize]).collect();
+    let cells = CellList::build(
+        &protein.ca_x,
+        &protein.ca_y,
+        &protein.ca_z,
+        |_| true,
+        cutoff,
+    );
+    let chains: Vec<u8> = cells
+        .idx
+        .iter()
+        .map(|&i| protein.chain_id[i as usize])
+        .collect();
     out.reserve(cells.len() * 5);
     cells.for_each_forward_range(|p, range| {
         let (ax, ay, az) = (cells.xs[p], cells.ys[p], cells.zs[p]);
@@ -558,7 +561,11 @@ fn core_residue_set(counts: &[u32], threshold: usize) -> rustc_hash::FxHashSet<u
 /// CA-CA 8 Å edges. Surface = neighbour_count_10a ≤ threshold/2 (we use
 /// `threshold` here as the *upper bound* for "definitely-core"; surface is
 /// half of that). For our purposes "≤ 10" is a robust surface proxy.
-fn largest_hydrophobic_surface_patch(protein: &Protein, counts: &[u32], core_threshold: usize) -> usize {
+fn largest_hydrophobic_surface_patch(
+    protein: &Protein,
+    counts: &[u32],
+    core_threshold: usize,
+) -> usize {
     let n = protein.n_res;
     if n == 0 {
         return 0;
@@ -587,13 +594,18 @@ fn largest_hydrophobic_surface_patch(protein: &Protein, counts: &[u32], core_thr
         let mut size = 0usize;
         while let Some(i) = stack.pop() {
             size += 1;
-            cells.for_each_candidate(protein.ca_x[i], protein.ca_y[i], protein.ca_z[i], |p, d2| {
-                let j = cells.idx[p] as usize;
-                if !visited[j] && protein.chain_id[j] == protein.chain_id[i] && d2 <= cutoff2 {
-                    visited[j] = true;
-                    stack.push(j);
-                }
-            });
+            cells.for_each_candidate(
+                protein.ca_x[i],
+                protein.ca_y[i],
+                protein.ca_z[i],
+                |p, d2| {
+                    let j = cells.idx[p] as usize;
+                    if !visited[j] && protein.chain_id[j] == protein.chain_id[i] && d2 <= cutoff2 {
+                        visited[j] = true;
+                        stack.push(j);
+                    }
+                },
+            );
         }
         if size > largest {
             largest = size;
@@ -657,7 +669,6 @@ fn jitter_ca(protein: &mut Protein, sigma: f32, seed: u64) {
         }
     }
 }
-
 
 struct SplitMix64(u64);
 impl SplitMix64 {

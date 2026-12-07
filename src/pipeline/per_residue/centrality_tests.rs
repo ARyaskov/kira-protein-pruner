@@ -85,7 +85,11 @@ fn helix_has_k_core_at_least_2() {
     let p = helix(25);
     let c = compute(&p);
     let interior_min = c.k_core[10..15].iter().copied().min().unwrap_or(0);
-    assert!(interior_min >= 1, "helix interior k_core = {}", interior_min);
+    assert!(
+        interior_min >= 1,
+        "helix interior k_core = {}",
+        interior_min
+    );
 }
 
 /// Sampled Brandes with k ≥ N must reduce to exact Brandes.
@@ -126,8 +130,8 @@ fn sampled_brandes_rank_correlates_with_exact() {
     let mut ds = 0.0f32;
     for i in 0..re.len() {
         num += (re[i] - mean) * (rs[i] - mean);
-        de  += (re[i] - mean).powi(2);
-        ds  += (rs[i] - mean).powi(2);
+        de += (re[i] - mean).powi(2);
+        ds += (rs[i] - mean).powi(2);
     }
     let rho = num / (de.sqrt() * ds.sqrt() + 1e-12);
     assert!(

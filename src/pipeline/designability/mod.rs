@@ -31,6 +31,12 @@ impl Stage2Designability {
     }
 }
 
+impl Default for Stage2Designability {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Stage for Stage2Designability {
     fn name(&self) -> &'static str {
         "stage2_4_designability"
@@ -39,8 +45,7 @@ impl Stage for Stage2Designability {
     fn run(&self, _inputs: &[PathBuf], batch: &mut Batch, report: &mut RunReport) -> Result<()> {
         batch.check_entries(report)?;
 
-        for idx in 0..batch.len() {
-            let entry = &mut report.entries[idx];
+        for entry in &mut report.entries {
             let stats = match (
                 entry.stage2_1.clone(),
                 entry.stage2_3.clone(),

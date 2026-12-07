@@ -225,7 +225,7 @@ impl Protein {
             },
             ins_code: take_u8(&self.ins_code),
             b_factor: take(&self.b_factor),
-            plddt: self.plddt.as_ref().map(|p| take(p)),
+            plddt: self.plddt.as_ref().map(take),
         }
     }
 
@@ -380,9 +380,9 @@ impl Protein {
 /// Coefficients of the ideal-geometry CB construction (trRosetta / AlphaFold
 /// / ProteinMPNN convention), applied to `a = b × c`, `b = CA − N`,
 /// `c = C − CA`.
-pub const CB_COEF_CROSS: f32 = -0.58273431;
-pub const CB_COEF_B: f32 = 0.56802827;
-pub const CB_COEF_C: f32 = -0.54067466;
+pub const CB_COEF_CROSS: f32 = -0.582_734_3;
+pub const CB_COEF_B: f32 = 0.568_028_3;
+pub const CB_COEF_C: f32 = -0.540_674_7;
 
 /// Virtual CB position for one residue from its N, CA and C coordinates.
 /// See [`Protein::populate_cb`] for the construction and its validation.

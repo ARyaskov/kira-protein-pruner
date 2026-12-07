@@ -16,6 +16,7 @@ use crate::core::{
 use crate::pipeline::generative_output_sanity::GenerativeSanityConfig;
 use crate::pipeline::geometry::GeometryConfig;
 use crate::pipeline::interface::InterfaceConfig;
+use crate::pipeline::salvage::SalvageConfig;
 use crate::pipeline::structure_confidence::StructureConfidenceConfig;
 use crate::pipeline::structure_topology::StructureTopologyConfig;
 
@@ -283,33 +284,33 @@ fn run(args: RunArgs) -> Result<()> {
     }
     if args.salvage_top_k > 0 {
         stages.push(Box::new(
-            Stage3SalvageCandidates::new(
-                args.salvage_min_len,
-                args.salvage_top_k,
-                args.salvage_min_score,
-                args.salvage_target_len,
-                salvage_loop_max,
-                args.salvage_min_loop_fraction,
-                args.emit_salvaged_pdb.clone(),
-                args.stage2_rg_min,
-                args.stage2_rg_max,
-                args.stage2_min_contacts,
-                args.stage2_max_fragments,
-                args.stage2_5_min_helix,
-                args.stage2_5_min_strand,
+            Stage3SalvageCandidates::new(SalvageConfig {
+                min_len: args.salvage_min_len,
+                top_k: args.salvage_top_k,
+                min_score: args.salvage_min_score,
+                target_len: args.salvage_target_len,
+                max_loop_fraction: salvage_loop_max,
+                min_loop_fraction: args.salvage_min_loop_fraction,
+                emit_dir: args.emit_salvaged_pdb.clone(),
+                rg_min_mult: args.stage2_rg_min,
+                rg_max_mult: args.stage2_rg_max,
+                min_contacts: args.stage2_min_contacts,
+                max_fragments: args.stage2_max_fragments,
+                min_helix_len: args.stage2_5_min_helix,
+                min_strand_len: args.stage2_5_min_strand,
                 min_hlh,
-                args.stage2_5_long_loop_min_len,
-                args.stage2_1_min_domain_residues,
-                args.stage2_1_min_density,
-                args.stage3_0,
-                args.stage3_1,
-                args.stage3_2,
-                args.stage3_3,
-                args.stage4_0,
-                args.salvage_allow_multidomain,
-                geom_cfg.clone(),
-                interface_cfg.clone(),
-            )
+                long_loop_min_len: args.stage2_5_long_loop_min_len,
+                domain_min_residues: args.stage2_1_min_domain_residues,
+                domain_min_density: args.stage2_1_min_density,
+                enable_stage3_0: args.stage3_0,
+                enable_stage3_1: args.stage3_1,
+                enable_stage3_2: args.stage3_2,
+                enable_stage3_3: args.stage3_3,
+                enable_stage4_0: args.stage4_0,
+                allow_multidomain: args.salvage_allow_multidomain,
+                geometry_config: geom_cfg.clone(),
+                interface_config: interface_cfg.clone(),
+            })
             .with_mmcif_output(args.emit_salvaged_mmcif.clone()),
         ));
     }
@@ -389,7 +390,7 @@ enum JsonlOutcome<'a> {
 #[serde(untagged)]
 enum JsonlReport<'a> {
     Full(&'a crate::core::RunEntry),
-    Short(crate::core::ShortReport),
+    Short(&'a crate::core::ShortReport),
 }
 
 fn write_jsonl(
@@ -405,10 +406,12 @@ fn write_jsonl(
         "missing batch outcomes"
     );
     for (source, &outcome) in inputs.iter().zip(&report.input_order) {
+        let short_report;
         let outcome = match outcome {
             InputOutcome::Entry(index) => JsonlOutcome::Ok {
                 report: if short {
-                    JsonlReport::Short(build_short_report_for(report, batch, index, interface_mode))
+                    short_report = build_short_report_for(report, batch, index, interface_mode);
+                    JsonlReport::Short(&short_report)
                 } else {
                     JsonlReport::Full(&report.entries[index])
                 },

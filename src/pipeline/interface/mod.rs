@@ -110,8 +110,9 @@ pub fn run_interface_stage(
     };
 
     let buried = if cfg.enable_buried_polar {
-        let buried =
-            buried_polar_interface::compute_buried_polar_interface_from_ctx(protein, mask, cfg, &ctx);
+        let buried = buried_polar_interface::compute_buried_polar_interface_from_ctx(
+            protein, mask, cfg, &ctx,
+        );
         if let Some(reason) = &buried.reject_reason {
             passes = false;
             reject_reasons.push(reason.clone());

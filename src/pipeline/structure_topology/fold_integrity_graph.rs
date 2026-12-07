@@ -57,10 +57,8 @@ pub fn compute_fold_integrity_with_graph(
                 if mask.get(nbr).copied().unwrap_or(1) != 0 {
                     continue;
                 }
-                if cfg.fold_ignore_sequential {
-                    if node.max(nbr) - node.min(nbr) <= 1 {
-                        continue;
-                    }
+                if cfg.fold_ignore_sequential && node.max(nbr) - node.min(nbr) <= 1 {
+                    continue;
                 }
                 if !visited[nbr] {
                     visited[nbr] = true;
@@ -98,9 +96,7 @@ pub fn compute_fold_integrity_with_graph(
 
     let mut passes = true;
     let mut reject_reason = None;
-    if max_components_per_chain > 1
-        && largest_component_fraction < cfg.fold_largest_component_min
-    {
+    if max_components_per_chain > 1 && largest_component_fraction < cfg.fold_largest_component_min {
         passes = false;
         reject_reason = Some("fold_integrity:disconnected".to_string());
     }

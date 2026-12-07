@@ -8,34 +8,34 @@
 //!   * `protein_id`         — `pdb_stem` for the input file.
 //!   * `chain`              — bijective base-26 chain label ("A", "B", …).
 //!   * `residue_index`      — 1-based position in the protein (all chains
-//!                            concatenated). Stable but not joinable.
+//!     concatenated). Stable but not joinable.
 //!   * `auth_seq`, `ins_code` — author residue number and insertion code
-//!                            from the input file; together with `chain`
-//!                            (the author chain label) this is the key that
-//!                            joins a row to PyMOL selections, UniProt or
-//!                            mutation tables.
+//!     from the input file; together with `chain`
+//!     (the author chain label) this is the key that
+//!     joins a row to PyMOL selections, UniProt or
+//!     mutation tables.
 //!   * `aa`                 — one-letter amino acid (`X` for unknown).
 //!   * `plddt`              — per-residue pLDDT (or NaN).
 //!   * `phi`, `psi`, `omega` — backbone dihedrals in degrees.
 //!   * `ss_label`           — 0=coil, 1=helix, 2=strand.
 //!   * `degree_8a`          — number of CA neighbours within 8 Å with
-//!                            sequence separation > 2 (true structural contacts).
+//!     sequence separation > 2 (true structural contacts).
 //!   * `neighbor_count_10a` — CA neighbours within 10 Å (no sequence filter).
-//!                            Used as a burial proxy.
+//!     Used as a burial proxy.
 //!   * `cb_neighbor_count_8a` — CB-CB neighbours within 8 Å (Gly falls back to CA).
 //!   * `hydrophobic_neighbor_count` — number of 8-Å neighbours whose aa is
-//!                                    in {A, V, I, L, M, F, W, Y}.
+//!     in {A, V, I, L, M, F, W, Y}.
 //!   * `charged_neighbor_count` — number of 8-Å neighbours whose aa is in
-//!                                {D, E, K, R}.
+//!     {D, E, K, R}.
 //!   * `is_core`            — `neighbor_count_10a >= 18`.
 //!   * `is_surface`         — `neighbor_count_10a <= 10`.
 //!   * `local_contact_density` — `degree_8a / (length of local 5-window)`.
 //!   * `sap_value`          — Lauer 2012 SAP at this residue.
 //!   * `rama_zone`          — 0=favored, 1=allowed, 2=outlier (MolProbity
-//!                            Top8000 contours, per residue class).
+//!     Top8000 contours, per residue class).
 //!   * `rama_score`         — the contour value itself (MolProbity's
-//!                            "Score" ÷ 100): continuous, 1.0 at the peak
-//!                            of the class's distribution, NaN if undefined.
+//!     "Score" ÷ 100): continuous, 1.0 at the peak
+//!     of the class's distribution, NaN if undefined.
 //!   * `ca_bond_outlier`    — `|d(CA_i, CA_{i+1}) - 3.8| > 0.5`, intra-chain.
 //!   * `omega_strained`     — `|ω - 180°|>30°` AND not cis-Pro.
 //!   * `is_hydrophobic`     — quick chemistry flag.
@@ -51,6 +51,7 @@ use std::io::Write;
 use std::path::Path;
 
 use crate::core::Protein;
+use crate::core::geom::dihedral;
 use crate::pipeline::geometry::ramachandran;
 use crate::pipeline::secondary;
 
@@ -497,9 +498,9 @@ fn ca_bond_outliers(protein: &Protein) -> Vec<bool> {
     out
 }
 
-fn compute_backbone_dihedrals_and_rama(
-    protein: &Protein,
-) -> (Vec<f32>, Vec<f32>, Vec<f32>, Vec<u8>, Vec<f32>) {
+type BackboneDihedralsAndRama = (Vec<f32>, Vec<f32>, Vec<f32>, Vec<u8>, Vec<f32>);
+
+fn compute_backbone_dihedrals_and_rama(protein: &Protein) -> BackboneDihedralsAndRama {
     let n = protein.n_res;
     let mut phis = vec![f32::NAN; n];
     let mut psis = vec![f32::NAN; n];
@@ -510,23 +511,19 @@ fn compute_backbone_dihedrals_and_rama(
     for i in 0..n {
         // ω, φ and ψ are only defined across real peptide bonds; a dihedral
         // measured across an unmodelled gap is noise and stays NaN.
-        if protein.is_sequential(i) {
-            if let Some(omega) = dihedral(
-                protein.ca_x[i],
-                protein.ca_y[i],
-                protein.ca_z[i],
-                protein.c_x[i],
-                protein.c_y[i],
-                protein.c_z[i],
-                protein.n_x[i + 1],
-                protein.n_y[i + 1],
-                protein.n_z[i + 1],
-                protein.ca_x[i + 1],
-                protein.ca_y[i + 1],
-                protein.ca_z[i + 1],
-            ) {
-                omegas[i] = omega;
-            }
+        if protein.is_sequential(i)
+            && let Some(omega) = dihedral(
+                [protein.ca_x[i], protein.ca_y[i], protein.ca_z[i]],
+                [protein.c_x[i], protein.c_y[i], protein.c_z[i]],
+                [protein.n_x[i + 1], protein.n_y[i + 1], protein.n_z[i + 1]],
+                [
+                    protein.ca_x[i + 1],
+                    protein.ca_y[i + 1],
+                    protein.ca_z[i + 1],
+                ],
+            )
+        {
+            omegas[i] = omega;
         }
         if i == 0 || i + 1 >= n {
             continue;
@@ -535,34 +532,18 @@ fn compute_backbone_dihedrals_and_rama(
             continue;
         }
         if let Some(phi) = dihedral(
-            protein.c_x[i - 1],
-            protein.c_y[i - 1],
-            protein.c_z[i - 1],
-            protein.n_x[i],
-            protein.n_y[i],
-            protein.n_z[i],
-            protein.ca_x[i],
-            protein.ca_y[i],
-            protein.ca_z[i],
-            protein.c_x[i],
-            protein.c_y[i],
-            protein.c_z[i],
+            [protein.c_x[i - 1], protein.c_y[i - 1], protein.c_z[i - 1]],
+            [protein.n_x[i], protein.n_y[i], protein.n_z[i]],
+            [protein.ca_x[i], protein.ca_y[i], protein.ca_z[i]],
+            [protein.c_x[i], protein.c_y[i], protein.c_z[i]],
         ) {
             phis[i] = phi;
         }
         if let Some(psi) = dihedral(
-            protein.n_x[i],
-            protein.n_y[i],
-            protein.n_z[i],
-            protein.ca_x[i],
-            protein.ca_y[i],
-            protein.ca_z[i],
-            protein.c_x[i],
-            protein.c_y[i],
-            protein.c_z[i],
-            protein.n_x[i + 1],
-            protein.n_y[i + 1],
-            protein.n_z[i + 1],
+            [protein.n_x[i], protein.n_y[i], protein.n_z[i]],
+            [protein.ca_x[i], protein.ca_y[i], protein.ca_z[i]],
+            [protein.c_x[i], protein.c_y[i], protein.c_z[i]],
+            [protein.n_x[i + 1], protein.n_y[i + 1], protein.n_z[i + 1]],
         ) {
             psis[i] = psi;
         }
@@ -583,26 +564,6 @@ fn compute_backbone_dihedrals_and_rama(
 
 fn compute_per_residue_sap(protein: &Protein) -> Vec<f32> {
     crate::pipeline::geometry::sap_score::compute_per_residue_sap(protein)
-}
-
-/// Twelve-scalar adapter onto the shared, sign-validated
-/// `core::geom::dihedral`.
-#[inline]
-fn dihedral(
-    ax: f32,
-    ay: f32,
-    az: f32,
-    bx: f32,
-    by: f32,
-    bz: f32,
-    cx: f32,
-    cy: f32,
-    cz: f32,
-    dx: f32,
-    dy: f32,
-    dz: f32,
-) -> Option<f32> {
-    crate::core::geom::dihedral([ax, ay, az], [bx, by, bz], [cx, cy, cz], [dx, dy, dz])
 }
 
 #[cfg(test)]

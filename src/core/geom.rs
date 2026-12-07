@@ -111,7 +111,9 @@ mod tests {
             (52, -94.48, 132.90),
         ];
         for &(auth, phi_ref, psi_ref) in expected {
-            let i = (0..p.n_res).find(|&i| p.auth_seq(i) == auth).expect("residue");
+            let i = (0..p.n_res)
+                .find(|&i| p.auth_seq(i) == auth)
+                .expect("residue");
             let at = |x: &[f32], y: &[f32], z: &[f32], k: usize| [x[k], y[k], z[k]];
             let c_prev = at(&p.c_x, &p.c_y, &p.c_z, i - 1);
             let n = at(&p.n_x, &p.n_y, &p.n_z, i);
@@ -120,8 +122,14 @@ mod tests {
             let n_next = at(&p.n_x, &p.n_y, &p.n_z, i + 1);
             let phi = dihedral(c_prev, n, ca, c).expect("phi");
             let psi = dihedral(n, ca, c, n_next).expect("psi");
-            assert!((phi - phi_ref).abs() < 0.05, "A{auth}: phi {phi:.2} vs {phi_ref:.2}");
-            assert!((psi - psi_ref).abs() < 0.05, "A{auth}: psi {psi:.2} vs {psi_ref:.2}");
+            assert!(
+                (phi - phi_ref).abs() < 0.05,
+                "A{auth}: phi {phi:.2} vs {phi_ref:.2}"
+            );
+            assert!(
+                (psi - psi_ref).abs() < 0.05,
+                "A{auth}: psi {psi:.2} vs {psi_ref:.2}"
+            );
         }
     }
 

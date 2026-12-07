@@ -44,7 +44,9 @@ fn run(args: &[&str]) -> (bool, String) {
 }
 
 fn full_report(input: &str) -> Value {
-    let out = root().join("target").join(format!("golden_{}.json", input.replace('.', "_")));
+    let out = root()
+        .join("target")
+        .join(format!("golden_{}.json", input.replace('.', "_")));
     let (ok, _) = run(&["-i", input, "--report", out.to_str().unwrap()]);
     assert!(ok, "run failed for {input}");
     let text = std::fs::read_to_string(&out).expect("report file");
@@ -73,7 +75,10 @@ fn approx_equal(a: &Value, b: &Value, path: &str, diffs: &mut Vec<String>) {
                 match (x.get(key), y.get(key)) {
                     (Some(p), Some(q)) => approx_equal(p, q, &format!("{path}/{key}"), diffs),
                     _ => {
-                        if !diffs.iter().any(|d| d.starts_with(&format!("{path}/{key} "))) {
+                        if !diffs
+                            .iter()
+                            .any(|d| d.starts_with(&format!("{path}/{key} ")))
+                        {
                             diffs.push(format!("{path}/{key} present on one side only"));
                         }
                     }
@@ -118,7 +123,8 @@ fn check_golden(name: &str, mut actual: Value) {
     }
     let path = root().join("tests").join("golden").join(name);
     if std::env::var_os("KIRA_UPDATE_GOLDEN").is_some() {
-        std::fs::write(&path, serde_json::to_string_pretty(&actual).unwrap()).expect("write golden");
+        std::fs::write(&path, serde_json::to_string_pretty(&actual).unwrap())
+            .expect("write golden");
         return;
     }
     let expected: Value = serde_json::from_str(
@@ -131,7 +137,12 @@ fn check_golden(name: &str, mut actual: Value) {
         diffs.is_empty(),
         "{name}: {} difference(s) from the golden file; first ten:\n{}",
         diffs.len(),
-        diffs.iter().take(10).cloned().collect::<Vec<_>>().join("\n")
+        diffs
+            .iter()
+            .take(10)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("\n")
     );
 }
 
@@ -159,7 +170,13 @@ fn short_report_schema_v1() {
         assert!(short[f].is_string(), "{f} must be a string");
     }
     assert!(short["reject_reasons"].is_array());
-    for f in ["length", "chains", "fragment_count", "severe_clashes", "unsatisfied_polar"] {
+    for f in [
+        "length",
+        "chains",
+        "fragment_count",
+        "severe_clashes",
+        "unsatisfied_polar",
+    ] {
         assert!(short[f].is_u64(), "{f} must be an unsigned integer");
     }
     for f in ["rg_ratio", "largest_component_fraction"] {
@@ -169,7 +186,10 @@ fn short_report_schema_v1() {
         assert!(short["ss"][f].is_number(), "ss.{f} must be a number");
     }
     assert!(
-        matches!(short["verdict"].as_str(), Some("PASS" | "REJECT" | "STABILIZABLE")),
+        matches!(
+            short["verdict"].as_str(),
+            Some("PASS" | "REJECT" | "STABILIZABLE")
+        ),
         "unexpected verdict {}",
         short["verdict"]
     );
@@ -185,43 +205,75 @@ fn native_high_resolution_structures_pass() {
         ("1AKI.pdb", "hen lysozyme, 1.5 A"),
         ("tests/data/natives/1UBQ.pdb", "ubiquitin, 1.8 A"),
         ("tests/data/natives/1CRN.pdb", "crambin, 1.5 A"),
-        ("tests/data/natives/2CI2.pdb", "chymotrypsin inhibitor 2, 2.0 A"),
+        (
+            "tests/data/natives/2CI2.pdb",
+            "chymotrypsin inhibitor 2, 2.0 A",
+        ),
         ("tests/data/natives/1AHO.pdb", "scorpion toxin II, 0.96 A"),
     ];
     let mut failures = Vec::new();
     for (path, what) in natives {
         let short = short_report(path);
         if short["verdict"] != "PASS" || !short["reject_reasons"].as_array().unwrap().is_empty() {
-            failures.push(format!("{what} ({path}): {} {}", short["verdict"], short["reject_reasons"]));
+            failures.push(format!(
+                "{what} ({path}): {} {}",
+                short["verdict"], short["reject_reasons"]
+            ));
         }
     }
-    assert!(failures.is_empty(), "natives rejected:\n{}", failures.join("\n"));
+    assert!(
+        failures.is_empty(),
+        "natives rejected:\n{}",
+        failures.join("\n")
+    );
 }
 
 #[test]
 fn batch_entries_equal_single_runs() {
     let inputs = ["1AKI.pdb", "6VSB.pdb"];
     let out = root().join("target").join("golden_batch.json");
-    let (ok, _) = run(&["-i", inputs[0], "-i", inputs[1], "--report", out.to_str().unwrap()]);
+    let (ok, _) = run(&[
+        "-i",
+        inputs[0],
+        "-i",
+        inputs[1],
+        "--report",
+        out.to_str().unwrap(),
+    ]);
     assert!(ok);
     let batch: Value = serde_json::from_str(&std::fs::read_to_string(&out).unwrap()).unwrap();
     let entries = batch["entries"].as_array().unwrap();
     assert_eq!(entries.len(), 2);
     for (i, input) in inputs.iter().enumerate() {
         let single = full_report(input);
-        assert_eq!(entries[i], single["entries"][0], "batch entry for {input} differs from its single run");
+        assert_eq!(
+            entries[i], single["entries"][0],
+            "batch entry for {input} differs from its single run"
+        );
     }
 }
 
 #[test]
 fn unreadable_input_is_reported_in_a_batch_and_fatal_alone() {
     let out = root().join("target").join("golden_failed.json");
-    let (ok, _) = run(&["-i", "1AKI.pdb", "-i", "does_not_exist.pdb", "--report", out.to_str().unwrap()]);
+    let (ok, _) = run(&[
+        "-i",
+        "1AKI.pdb",
+        "-i",
+        "does_not_exist.pdb",
+        "--report",
+        out.to_str().unwrap(),
+    ]);
     assert!(ok, "a batch with one bad file still succeeds");
     let report: Value = serde_json::from_str(&std::fs::read_to_string(&out).unwrap()).unwrap();
     assert_eq!(report["entries"].as_array().unwrap().len(), 1);
     assert_eq!(report["failed"][0]["input"], "does_not_exist.pdb");
-    assert!(report["failed"][0]["error"].as_str().unwrap().contains("does_not_exist.pdb"));
+    assert!(
+        report["failed"][0]["error"]
+            .as_str()
+            .unwrap()
+            .contains("does_not_exist.pdb")
+    );
 
     let (ok, _) = run(&["-i", "does_not_exist.pdb", "--short"]);
     assert!(!ok, "a single bad file is an error");
@@ -239,5 +291,9 @@ fn provenance_block_is_complete() {
     assert_eq!(p["inputs"][0]["sha256"].as_str().unwrap().len(), 64);
     assert!(p["args"].is_object());
     assert!(p["geometry"]["vdw_scale"].is_number());
-    assert!(Path::new(p["inputs"][0]["path"].as_str().unwrap()).file_name().is_some());
+    assert!(
+        Path::new(p["inputs"][0]["path"].as_str().unwrap())
+            .file_name()
+            .is_some()
+    );
 }

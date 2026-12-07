@@ -123,8 +123,8 @@ pub(crate) fn compute_topology_stats(
     }
 
     let mut valid_indices = Vec::with_capacity(n_res);
-    for i in 0..n_res {
-        if mask[i] == 0 {
+    for (i, &masked) in mask.iter().enumerate() {
+        if masked == 0 {
             valid_indices.push(i);
         }
     }

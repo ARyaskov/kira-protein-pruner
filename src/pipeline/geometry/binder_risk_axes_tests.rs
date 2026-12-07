@@ -64,8 +64,7 @@ fn local_strain_detects_overlapping_axes() {
 #[test]
 fn plddt_reu_conflict_off_by_default() {
     let p = extended_chain(20);
-    let r =
-        compute_plddt_reu_conflict(&p, Some(50.0), &PlddtReuConflictConfig::default());
+    let r = compute_plddt_reu_conflict(&p, Some(50.0), &PlddtReuConflictConfig::default());
     assert!(r.passes_thresholds);
 }
 
@@ -85,8 +84,7 @@ fn plddt_reu_conflict_triggers_when_enabled() {
 #[test]
 fn domain_compactness_extended_chain_rejects() {
     let p = extended_chain(100);
-    let r =
-        compute_domain_compactness(&p, &vec![0; p.n_res], &DomainCompactnessConfig::default());
+    let r = compute_domain_compactness(&p, &vec![0; p.n_res], &DomainCompactnessConfig::default());
     assert!(r.worst_domain_ratio > 1.5);
     assert!(!r.passes_thresholds);
 }

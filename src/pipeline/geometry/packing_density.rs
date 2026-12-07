@@ -19,12 +19,12 @@ pub fn compute_packing_density(
     let mut total = 0usize;
     let mut low_density = 0usize;
     let counts = crate::core::neighbors::ca_neighbor_counts(protein, mask, 10.0, true);
-    for i in 0..protein.n_res {
+    for (i, &count) in counts.iter().enumerate() {
         if mask.get(i).copied().unwrap_or(1) != 0 {
             continue;
         }
         total += 1;
-        let neighbors = counts[i] as usize;
+        let neighbors = count as usize;
         if neighbors < 6 {
             low_density += 1;
         }
@@ -45,4 +45,3 @@ pub fn compute_packing_density(
         reject_reason,
     }
 }
-

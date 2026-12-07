@@ -72,7 +72,9 @@ impl ContactGraph {
 
     /// Expands the graph into one `Vec` per residue.
     pub fn to_vec_vec(&self) -> Vec<Vec<usize>> {
-        (0..self.n_res()).map(|i| self.neighbors(i).collect()).collect()
+        (0..self.n_res())
+            .map(|i| self.neighbors(i).collect())
+            .collect()
     }
 
     /// Builds the graph from undirected edges `(a, b)`; each edge appears in

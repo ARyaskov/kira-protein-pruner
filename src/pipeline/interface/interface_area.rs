@@ -1,4 +1,3 @@
-
 use serde::Serialize;
 
 use crate::core::Protein;
@@ -46,6 +45,7 @@ pub fn compute_interface_area(
     mask: &[u8],
     cfg: &InterfaceConfig,
 ) -> InterfaceAreaReport {
-    let ctx = crate::pipeline::interface::InterfaceContext::build(protein, mask, cfg.contact_cutoff);
+    let ctx =
+        crate::pipeline::interface::InterfaceContext::build(protein, mask, cfg.contact_cutoff);
     compute_interface_area_from_ctx(&ctx, cfg)
 }

@@ -47,11 +47,18 @@ fn small_noise_stable_helix() {
         ..TopoFragilityConfig::default()
     };
     let r = compute_topo_fragility(&p, &cfg);
-    assert!(r.baseline_edges > 0, "helix should have contacts, got {}", r.baseline_edges);
+    assert!(
+        r.baseline_edges > 0,
+        "helix should have contacts, got {}",
+        r.baseline_edges
+    );
     assert_eq!(r.per_sigma.len(), 1);
     let s = &r.per_sigma[0];
-    assert!(s.mean_jaccard_edges < 0.5,
-        "helix should be stable to 0.25 Å noise, got jaccard {}", s.mean_jaccard_edges);
+    assert!(
+        s.mean_jaccard_edges < 0.5,
+        "helix should be stable to 0.25 Å noise, got jaccard {}",
+        s.mean_jaccard_edges
+    );
 }
 
 #[test]
@@ -65,8 +72,11 @@ fn large_noise_destroys_topology() {
     };
     let r = compute_topo_fragility(&p, &cfg);
     let s = &r.per_sigma[0];
-    assert!(s.mean_jaccard_edges > 0.3,
-        "5 Å noise should be highly destructive, jaccard {}", s.mean_jaccard_edges);
+    assert!(
+        s.mean_jaccard_edges > 0.3,
+        "5 Å noise should be highly destructive, jaccard {}",
+        s.mean_jaccard_edges
+    );
 }
 
 #[test]
@@ -96,5 +106,8 @@ fn deterministic_seed() {
     };
     let r1 = compute_topo_fragility(&p, &cfg);
     let r2 = compute_topo_fragility(&p, &cfg);
-    assert_eq!(r1.per_sigma[0].mean_jaccard_edges, r2.per_sigma[0].mean_jaccard_edges);
+    assert_eq!(
+        r1.per_sigma[0].mean_jaccard_edges,
+        r2.per_sigma[0].mean_jaccard_edges
+    );
 }

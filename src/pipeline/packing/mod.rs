@@ -28,6 +28,12 @@ impl Stage3Packing {
     }
 }
 
+impl Default for Stage3Packing {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Stage for Stage3Packing {
     fn name(&self) -> &'static str {
         "stage3_1_packing"
@@ -80,7 +86,7 @@ pub(crate) fn compute_packing_stats(
         if mask[i] != 0 {
             continue;
         }
-        if last_chain.map_or(true, |chain| chain != protein.chain_id[i]) {
+        if last_chain.is_none_or(|chain| chain != protein.chain_id[i]) {
             cavity_run = 0;
             last_chain = Some(protein.chain_id[i]);
         }

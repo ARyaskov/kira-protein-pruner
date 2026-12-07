@@ -46,8 +46,7 @@ impl Stage for Stage4Recommendation {
     fn run(&self, _inputs: &[PathBuf], batch: &mut Batch, report: &mut RunReport) -> Result<()> {
         batch.check_entries(report)?;
 
-        for idx in 0..batch.len() {
-            let entry = &mut report.entries[idx];
+        for entry in &mut report.entries {
             let verdicts = entry.stage4_0.clone();
             let mut candidate_slice: Vec<SalvageCandidate> = Vec::new();
             if let Some(candidates) = entry.salvage_candidates.as_mut() {
@@ -126,10 +125,10 @@ fn pick_best_candidate(candidates: &[SalvageCandidate]) -> Option<RecommendedCan
     for (idx, cand) in candidates.iter().enumerate() {
         let stability = cand.stage2_3.stability_score;
         let score = 0.7 * stability + 0.3 * cand.salvage_score.score;
-        if let Some((_, best_score)) = best {
-            if score <= best_score {
-                continue;
-            }
+        if let Some((_, best_score)) = best
+            && score <= best_score
+        {
+            continue;
         }
         best = Some((idx, score));
     }

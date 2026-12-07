@@ -106,11 +106,10 @@ pub fn compute_pae_domains(pae: &PAE, cfg: &PaeDomainConfig) -> PaeDomainReport 
         }
     }
 
-    let mut comp_of = vec![0usize; n];
-    let mut comp_members: rustc_hash::FxHashMap<usize, Vec<usize>> = rustc_hash::FxHashMap::default();
+    let mut comp_members: rustc_hash::FxHashMap<usize, Vec<usize>> =
+        rustc_hash::FxHashMap::default();
     for i in 0..n {
         let r = find(&mut parent, i);
-        comp_of[i] = r;
         comp_members.entry(r).or_default().push(i);
     }
 
@@ -140,9 +139,7 @@ pub fn compute_pae_domains(pae: &PAE, cfg: &PaeDomainConfig) -> PaeDomainReport 
     domains.sort_by_key(|d| d.start);
     let domain_count = domains.len();
 
-    let matches_expected = cfg
-        .expected_domain_count
-        .map(|exp| exp == domain_count);
+    let matches_expected = cfg.expected_domain_count.map(|exp| exp == domain_count);
 
     let mut passes = true;
     let mut reject_reason = None;

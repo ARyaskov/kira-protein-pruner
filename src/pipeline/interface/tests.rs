@@ -31,12 +31,14 @@ fn simple_two_chain_protein(dist: f32) -> Protein {
 fn interface_filters_basic() {
     let protein = simple_two_chain_protein(4.0);
     let mask = vec![0u8, 0u8];
-    let mut cfg = InterfaceConfig::default();
-    cfg.enable_interface_stage = true;
-    cfg.min_interface_area = 0.0;
-    cfg.min_contact_density = 0.0;
-    cfg.min_shape_score = 0.0;
-    cfg.min_energy_score = -999.0;
+    let cfg = InterfaceConfig {
+        enable_interface_stage: true,
+        min_interface_area: 0.0,
+        min_contact_density: 0.0,
+        min_shape_score: 0.0,
+        min_energy_score: -999.0,
+        ..Default::default()
+    };
 
     let area = compute_interface_area(&protein, &mask, &cfg);
     assert!(area.interface_area > 0.0);

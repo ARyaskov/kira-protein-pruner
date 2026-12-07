@@ -262,7 +262,7 @@ fn place_amide_hydrogens(protein: &Protein, mask: &[u8]) -> Vec<[f32; 3]> {
             protein.c_z[i - 1] - protein.o_z[i - 1],
         ];
         let len = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
-        if !(len > 1e-3) {
+        if len.partial_cmp(&1e-3) != Some(std::cmp::Ordering::Greater) {
             continue;
         }
         let s = NH_BOND_LENGTH / len;
@@ -374,11 +374,7 @@ fn find_hbonds(protein: &Protein, mask: &[u8], hydrogens: &[[f32; 3]]) -> BondTa
 /// Kabsch–Sander electrostatic energy, kcal/mol, for the bond from the N–H
 /// of `donor` (hydrogen at `h`) to the C=O of `acceptor`.
 fn hbond_energy(protein: &Protein, h: [f32; 3], donor: usize, acceptor: usize) -> f32 {
-    let nn = [
-        protein.n_x[donor],
-        protein.n_y[donor],
-        protein.n_z[donor],
-    ];
+    let nn = [protein.n_x[donor], protein.n_y[donor], protein.n_z[donor]];
     let c = [
         protein.c_x[acceptor],
         protein.c_y[acceptor],
@@ -547,10 +543,10 @@ fn assign_codes(protein: &Protein, mask: &[u8], bonds: &BondTable) -> Vec<DsspCo
         if protein.chain_id[i - 2] != c || protein.chain_id[i + 2] != c {
             continue;
         }
-        if let Some(kappa) = kappa_angle(protein, i) {
-            if kappa > BEND_KAPPA {
-                bend[i] = true;
-            }
+        if let Some(kappa) = kappa_angle(protein, i)
+            && kappa > BEND_KAPPA
+        {
+            bend[i] = true;
         }
     }
 
@@ -622,15 +618,12 @@ fn has_bridge(
 /// A residue is in a turn when it lies strictly inside an n-turn: for a
 /// turn starting at `s` (H-bond from `s+n` back to `s`), the residues
 /// `s+1 … s+n−1` are turn residues. The two bonded ends are not.
-fn turn_at_or_inside(
-    turn: &[Vec<bool>; 3],
-    protein: &Protein,
-    mask: &[u8],
-    i: usize,
-) -> bool {
+fn turn_at_or_inside(turn: &[Vec<bool>; 3], protein: &Protein, mask: &[u8], i: usize) -> bool {
     for (k, len) in [3usize, 4, 5].iter().enumerate() {
         for back in 1..*len {
-            let Some(start) = i.checked_sub(back) else { break };
+            let Some(start) = i.checked_sub(back) else {
+                break;
+            };
             if !turn[k][start] {
                 continue;
             }
@@ -659,7 +652,9 @@ fn kappa_angle(protein: &Protein, i: usize) -> Option<f32> {
     ];
     let na = (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt();
     let nb = (b[0] * b[0] + b[1] * b[1] + b[2] * b[2]).sqrt();
-    if !(na > 1e-3) || !(nb > 1e-3) {
+    if na.partial_cmp(&1e-3) != Some(std::cmp::Ordering::Greater)
+        || nb.partial_cmp(&1e-3) != Some(std::cmp::Ordering::Greater)
+    {
         return None;
     }
     let cos = ((a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) / (na * nb)).clamp(-1.0, 1.0);

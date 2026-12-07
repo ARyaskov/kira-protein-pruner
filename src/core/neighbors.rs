@@ -13,7 +13,12 @@ use crate::core::cell_list::CellList;
 /// excluding the residue itself. With `same_chain` only residues of the
 /// same chain are counted. Masked residues get 0 and are not counted as
 /// neighbours of anyone.
-pub fn ca_neighbor_counts(protein: &Protein, mask: &[u8], radius: f32, same_chain: bool) -> Vec<u32> {
+pub fn ca_neighbor_counts(
+    protein: &Protein,
+    mask: &[u8],
+    radius: f32,
+    same_chain: bool,
+) -> Vec<u32> {
     let n = protein.n_res;
     let mut out = vec![0u32; n];
     // `radius` must be a positive finite number; NaN is rejected explicitly.
@@ -28,7 +33,11 @@ pub fn ca_neighbor_counts(protein: &Protein, mask: &[u8], radius: f32, same_chai
         |i| mask[i] == 0,
         radius,
     );
-    let chains: Vec<u8> = cells.idx.iter().map(|&j| protein.chain_id[j as usize]).collect();
+    let chains: Vec<u8> = cells
+        .idx
+        .iter()
+        .map(|&j| protein.chain_id[j as usize])
+        .collect();
 
     for (i, &m) in mask.iter().enumerate().take(n) {
         if m != 0 || !protein.ca_x[i].is_finite() {
@@ -91,7 +100,10 @@ mod tests {
                             })
                             .count() as u32
                     };
-                    assert_eq!(grid[i], expected, "{name} residue {i} same_chain={same_chain}");
+                    assert_eq!(
+                        grid[i], expected,
+                        "{name} residue {i} same_chain={same_chain}"
+                    );
                 }
             }
         }
@@ -126,7 +138,11 @@ pub fn ca_adjacency(
         |i| mask[i] == 0,
         cutoff,
     );
-    let chains: Vec<u8> = cells.idx.iter().map(|&j| protein.chain_id[j as usize]).collect();
+    let chains: Vec<u8> = cells
+        .idx
+        .iter()
+        .map(|&j| protein.chain_id[j as usize])
+        .collect();
 
     for (i, &m) in mask.iter().enumerate().take(n) {
         if m != 0 || !protein.ca_x[i].is_finite() {

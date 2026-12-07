@@ -1,5 +1,11 @@
 use core::arch::x86_64::*;
 
+/// Computes distances between adjacent points in the coordinate arrays.
+///
+/// # Safety
+///
+/// The CPU must support AVX2. When `ca_x` has more than one element,
+/// `ca_y` and `ca_z` must each contain at least as many elements as `ca_x`.
 #[target_feature(enable = "avx2")]
 pub unsafe fn ca_distances(ca_x: &[f32], ca_y: &[f32], ca_z: &[f32]) -> Vec<f32> {
     let len = ca_x.len().saturating_sub(1);
